@@ -6,8 +6,10 @@ aus, damit Auswertungen sofort die neuen Werte zeigen.
 """
 from __future__ import annotations
 
+import traceback
+
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from data.db import get_conn
 from data.konfiguration import lade_eier_konfig, speichere_eier_konfig
@@ -15,9 +17,13 @@ from data.konfiguration import lade_eier_konfig, speichere_eier_konfig
 router = APIRouter(tags=["konfiguration"])
 
 
+# Obergrenze gegen Tippfehler; reale Verpackungen liegen weit darunter.
+MAX_FAKTOR = 10_000
+
+
 class ArtikelEierKonfig(BaseModel):
     artikel_code: str
-    faktor: int | None
+    faktor: int | None = Field(ge=0, le=MAX_FAKTOR)
 
 
 class SpeichernAntwort(BaseModel):
@@ -49,10 +55,20 @@ def put_artikel_eier_konfig(eintraege: list[ArtikelEierKonfig]) -> SpeichernAntw
     neu = {e.artikel_code: e.faktor for e in eintraege}
     conn = get_conn()
     try:
+        unbekannt = sorted(neu.keys() - lade_eier_konfig(conn).keys())
+        if unbekannt:
+            raise HTTPException(
+                status_code=422, detail=f"Unbekannter Artikel: {', '.join(unbekannt)}"
+            )
         neu_berechnet = speichere_eier_konfig(conn, neu)
+    except HTTPException:
+        raise
     except Exception as exc:
+        traceback.print_exc()
         raise HTTPException(
-            status_code=500, detail=f"Konfiguration konnte nicht gespeichert werden: {exc}"
+            status_code=500,
+            detail="Konfiguration konnte nicht gespeichert werden. "
+                   "Einzelheiten stehen im Serverprotokoll.",
         ) from exc
     finally:
         conn.close()

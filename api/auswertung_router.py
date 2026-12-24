@@ -110,8 +110,9 @@ def artikel_monate(
     code: str,
     von: Optional[date] = Query(None),
     bis: Optional[date] = Query(None),
+    kunden: list[str] = Depends(kunden_param),
 ) -> list[dict]:
-    return queries.artikel_monate(code, _iso(von), _iso(bis))
+    return queries.artikel_monate(code, _iso(von), _iso(bis), kunden)
 
 
 @router.get("/belege")

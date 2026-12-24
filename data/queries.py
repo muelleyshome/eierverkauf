@@ -36,6 +36,19 @@ def _zeitraum_filter(
     return f" {prefix} " + " AND ".join(bedingungen) + " ", params
 
 
+# Jüngste Namensschreibweise je Kunde (gesamter Bestand, unabhängig vom Filter):
+# nach einer Umbenennung erscheint ein Kunde überall genau einmal.
+# SQLite-Garantie: bei einem einzelnen MAX() stammen die übrigen Spalten aus der
+# Max-Zeile.
+_NAMEN_CTE = """
+    WITH namen AS (
+        SELECT kundennummer AS nr, kundenname AS name, MAX(rechnungsdatum)
+        FROM verkaufspositionen
+        GROUP BY kundennummer
+    )
+"""
+
+
 def _row_to_dict(row) -> dict:
     return {k: row[k] for k in row.keys()}
 
@@ -81,12 +94,13 @@ def top5_kunden(
 ) -> list[dict]:
     wh, params = _zeitraum_filter(von, bis, kunden=kunden)
     sql = f"""
-        SELECT kundennummer, kundenname,
+        {_NAMEN_CTE}
+        SELECT kundennummer, name AS kundenname,
                COALESCE(SUM(eier_stueck), 0) AS eier,
                COALESCE(SUM(gesamt), 0)      AS umsatz
-        FROM verkaufspositionen
+        FROM verkaufspositionen JOIN namen ON nr = kundennummer
         {wh}
-        GROUP BY kundennummer, kundenname
+        GROUP BY kundennummer
         ORDER BY eier DESC
         LIMIT 5
     """
@@ -100,6 +114,7 @@ def top5_kunden(
 def top5_artikel(
     von: Optional[str], bis: Optional[str], kunden: Optional[Sequence[str]] = None
 ) -> list[dict]:
+    """Fünf umsatzstärkste Artikel (Karte „Umsatz nach Verpackung")."""
     wh, params = _zeitraum_filter(von, bis, kunden=kunden)
     sql = f"""
         SELECT artikel_code,
@@ -109,7 +124,7 @@ def top5_artikel(
         FROM verkaufspositionen
         {wh}
         GROUP BY artikel_code
-        ORDER BY eier DESC
+        ORDER BY umsatz DESC
         LIMIT 5
     """
     conn = get_conn()
@@ -128,15 +143,16 @@ def kunden_uebersicht(
 ) -> list[dict]:
     wh, params = _zeitraum_filter(von, bis, kunden=kunden)
     sql = f"""
-        SELECT kundennummer, kundenname,
+        {_NAMEN_CTE}
+        SELECT kundennummer, name AS kundenname,
                COALESCE(SUM(eier_stueck), 0) AS eier,
                COALESCE(SUM(gesamt), 0)      AS umsatz,
                COALESCE(SUM(CASE WHEN eier_stueck IS NOT NULL THEN gesamt END), 0) AS eier_umsatz,
                COUNT(*)                       AS positionen,
                MAX(rechnungsdatum)            AS letzter_kauf
-        FROM verkaufspositionen
+        FROM verkaufspositionen JOIN namen ON nr = kundennummer
         {wh}
-        GROUP BY kundennummer, kundenname
+        GROUP BY kundennummer
         ORDER BY eier DESC
     """
     conn = get_conn()
@@ -234,8 +250,10 @@ def artikel_uebersicht(
         conn.close()
 
 
-def artikel_monate(code: str, von: Optional[str], bis: Optional[str]) -> list[dict]:
-    wh, params = _zeitraum_filter(von, bis, prefix="AND")
+def artikel_monate(
+    code: str, von: Optional[str], bis: Optional[str], kunden: Optional[Sequence[str]] = None
+) -> list[dict]:
+    wh, params = _zeitraum_filter(von, bis, prefix="AND", kunden=kunden)
     sql = f"""
         SELECT substr(rechnungsdatum, 1, 7) AS monat,
                COALESCE(SUM(menge), 0)       AS menge,
@@ -266,7 +284,8 @@ def belege_uebersicht(
 
     Gruppierung schließt ``rechnungsdatum`` ein, weil der UNIQUE-Constraint ab
     v1.0.4 das Datum mit umfasst — derselbe Rechnungsnummer-String an einem
-    anderen Tag wird bewusst als separater Beleg geführt.
+    anderen Tag wird bewusst als separater Beleg geführt. ``kundenname`` ist die
+    Schreibweise auf dem Beleg (bei mehreren die der letzten Position).
     """
     wh, params = _zeitraum_filter(von, bis, kunden=kunden)
     sql = f"""
@@ -277,15 +296,17 @@ def belege_uebersicht(
                COALESCE(SUM(eier_stueck), 0) AS eier,
                COALESCE(SUM(gesamt), 0)      AS umsatz,
                COALESCE(SUM(CASE WHEN eier_stueck IS NOT NULL THEN gesamt END), 0) AS eier_umsatz,
-               COUNT(*)                       AS positionen
+               COUNT(*)                       AS positionen,
+               MAX(id)                        AS letzte_id
         FROM verkaufspositionen
         {wh}
-        GROUP BY rechnungsnummer, rechnungsdatum, kundennummer, kundenname
+        GROUP BY rechnungsnummer, rechnungsdatum, kundennummer
         ORDER BY eier DESC, rechnungsdatum DESC
     """
     conn = get_conn()
     try:
-        return [_row_to_dict(r) for r in conn.execute(sql, params).fetchall()]
+        return [{k: v for k, v in _row_to_dict(r).items() if k != "letzte_id"}
+                for r in conn.execute(sql, params).fetchall()]
     finally:
         conn.close()
 
@@ -316,13 +337,14 @@ def ranking(
     wh, params = _zeitraum_filter(von, bis, kunden=kunden)
     order_col = "umsatz" if sort == "umsatz" else "eier"
     sql = f"""
-        SELECT kundennummer, kundenname,
+        {_NAMEN_CTE}
+        SELECT kundennummer, name AS kundenname,
                COALESCE(SUM(eier_stueck), 0) AS eier,
                COALESCE(SUM(gesamt), 0)      AS umsatz,
                COALESCE(SUM(CASE WHEN eier_stueck IS NOT NULL THEN gesamt END), 0) AS eier_umsatz
-        FROM verkaufspositionen
+        FROM verkaufspositionen JOIN namen ON nr = kundennummer
         {wh}
-        GROUP BY kundennummer, kundenname
+        GROUP BY kundennummer
         ORDER BY {order_col} DESC
     """
     conn = get_conn()
@@ -526,14 +548,15 @@ def protokoll_zeilen(import_id: int, status: str) -> list[dict]:
 
 
 def stammdaten_kunde(kundennummer: str) -> Optional[dict]:
-    sql = """
-        SELECT kundennummer, kundenname,
+    sql = f"""
+        {_NAMEN_CTE}
+        SELECT kundennummer, name AS kundenname,
                MIN(rechnungsdatum) AS erster_kauf,
                MAX(rechnungsdatum) AS letzter_kauf,
                COUNT(*)            AS positionen
-        FROM verkaufspositionen
+        FROM verkaufspositionen JOIN namen ON nr = kundennummer
         WHERE kundennummer = ?
-        GROUP BY kundennummer, kundenname
+        GROUP BY kundennummer
     """
     conn = get_conn()
     try:

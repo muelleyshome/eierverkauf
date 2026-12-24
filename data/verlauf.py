@@ -22,6 +22,7 @@ Granularitaet = Literal["tag", "woche", "monat"]
 MAX_TAGE_TAGESWERTE = 62      # bis ~2 Monate: ein Balken pro Tag
 MAX_TAGE_WOCHENWERTE = 183    # bis ~6 Monate: ein Balken pro Woche
 TAGE_PRO_WOCHE = 7
+MAX_PUNKTE = 5_000            # schützt vor riesigen Antworten (≈ 13 Jahre Tageswerte)
 
 # Je Bucket aufsummierte Tageswerte. ``eier_umsatz`` = Umsatz nur aus
 # Positionen mit Eier-Stückzahl (Basis für Umsatz je Ei).
@@ -152,7 +153,8 @@ def zeitraum_verlauf(
     Vorjahr auf diese Kundennummern (leer = alle).
 
     Raises:
-        ValueError: wenn ``von`` nach ``bis`` liegt.
+        ValueError: wenn ``von`` nach ``bis`` liegt oder der Zeitraum für die
+            Auflösung zu lang ist.
     """
     if von and bis and von > bis:
         raise ValueError("„von“ liegt nach „bis“.")
@@ -165,6 +167,8 @@ def zeitraum_verlauf(
         raise ValueError("Zeitraum enthält keine Daten.")
 
     granularitaet = granularitaet or waehle_granularitaet(start, ende)
+    if _bucket_index(ende, start, granularitaet) >= MAX_PUNKTE:
+        raise ValueError("Der Zeitraum ist zu lang. Bitte einen kürzeren wählen.")
     aktuell = _buckets(start, ende, granularitaet, kunden)
     vj_start, vj_ende = ein_jahr_zurueck(start), ein_jahr_zurueck(ende)
     mit_vorjahr = bool(von or bis) and vj_start is not None and vj_ende is not None

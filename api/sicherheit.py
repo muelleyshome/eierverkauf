@@ -13,6 +13,9 @@ eines Mitarbeiters nicht als Brücke ins LAN missbrauchen kann, prüft
   abgewiesen, wenn der Browser sie als seitenfremd kennzeichnet
   (``Sec-Fetch-Site``) oder ``Origin`` nicht zum angefragten Host passt.
   Clients ohne diese Header (curl, Skripte) sind nicht betroffen.
+* **Schutz-Header** auf jeder Antwort: Eine fremde Seite darf die App nicht
+  einbetten — sonst ließen sich Klicks unterschieben, die als eigene Herkunft
+  gelten (Clickjacking). ``nosniff`` verhindert das Umdeuten von Inhalten.
 """
 from __future__ import annotations
 
@@ -31,6 +34,12 @@ DEV_ORIGINS: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173"
 _SCHREIBENDE_METHODEN = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _ERLAUBTE_FETCH_SITES = frozenset({"same-origin", "none"})
 _ORIGIN_SCHEMATA = frozenset({"http", "https"})
+
+SCHUTZ_HEADER: tuple[tuple[bytes, bytes], ...] = (
+    (b"x-frame-options", b"DENY"),
+    (b"content-security-policy", b"frame-ancestors 'none'"),
+    (b"x-content-type-options", b"nosniff"),
+)
 
 MELDUNG_HOST = "Ungültiger Host-Header."
 MELDUNG_HERKUNFT = "Anfrage von fremder Herkunft abgelehnt."
@@ -102,15 +111,21 @@ class SicherheitsMiddleware:
             await self.app(scope, receive, send)
             return
 
+        async def sende_mit_schutz(nachricht: dict) -> None:
+            if nachricht["type"] == "http.response.start":
+                nachricht = {**nachricht,
+                             "headers": [*nachricht.get("headers", []), *SCHUTZ_HEADER]}
+            await send(nachricht)
+
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
         host = headers.get("host", "")
 
         fehler = self._pruefe(scope, headers, host)
         if fehler is not None:
             status, meldung = fehler
-            await _sende_fehler(send, status, meldung)
+            await _sende_fehler(sende_mit_schutz, status, meldung)
             return
-        await self.app(scope, receive, send)
+        await self.app(scope, receive, sende_mit_schutz)
 
     def _pruefe(self, scope: Scope, headers: dict[str, str], host: str) -> Optional[tuple[int, str]]:
         erlaubt = erlaubte_hosts()
