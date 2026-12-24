@@ -47,7 +47,7 @@ Voraussetzungen: Debian 13 (Trixie) oder kompatibel, Root-Rechte, Internetzugang
 ```bash
 # 1) Repository klonen (oder Dateien manuell nach /tmp/eierverkauf kopieren)
 cd /tmp
-git clone https://github.com/muelley86/eierverkauf.git eierverkauf
+git clone https://github.com/muelleyshome/eierverkauf.git eierverkauf
 cd eierverkauf
 
 # 2) Interaktiv installieren (whiptail-Dialoge, Fortschrittsanzeige)
@@ -148,7 +148,7 @@ Vor jedem Update wird automatisch ein Datenbank-Backup angelegt. Bei einem Fehle
 ```bash
 cd /opt/eierverkauf
 sudo git init
-sudo git remote add origin https://github.com/muelley86/eierverkauf.git
+sudo git remote add origin https://github.com/muelleyshome/eierverkauf.git
 sudo git fetch origin
 sudo git reset --hard "v$(cat VERSION)"
 ```

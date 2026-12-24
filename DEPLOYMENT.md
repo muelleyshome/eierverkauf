@@ -4,8 +4,8 @@ Diese Anleitung führt dich **vom leeren Server bis zur laufenden App** und alle
 Sie ist für Admin·innen ohne Python-/Node-Vorkenntnisse geschrieben — wenn du auf einem
 Debian-/Ubuntu-Server eine Shell öffnen und Befehle einfügen kannst, reicht das.
 
-> **Repository:** <https://github.com/muelley86/eierverkauf>
-> **Aktuelle Version:** siehe Datei `VERSION` bzw. [Tags auf GitHub](https://github.com/muelley86/eierverkauf/tags)
+> **Repository:** <https://github.com/muelleyshome/eierverkauf>
+> **Aktuelle Version:** siehe Datei `VERSION` bzw. [Tags auf GitHub](https://github.com/muelleyshome/eierverkauf/tags)
 > **Zielplattform:** Debian 13 „Trixie" (Ubuntu 22.04+ funktioniert auch, wird aber nicht aktiv getestet)
 
 ---
@@ -36,7 +36,7 @@ Wenn du Linux-fluent bist und nur die Befehle willst:
 # Auf dem frischen Debian-13-LXC, als root:
 apt-get update && apt-get install -y git
 
-git clone https://github.com/muelley86/eierverkauf.git /tmp/eierverkauf-source
+git clone https://github.com/muelleyshome/eierverkauf.git /tmp/eierverkauf-source
 cd /tmp/eierverkauf-source
 git checkout "$(git describe --tags --abbrev=0)"   # neuester Release-Tag
 bash install.sh
@@ -44,7 +44,7 @@ bash install.sh
 # Nach erfolgreichem Installer: /opt/eierverkauf zum Git-Working-Copy machen
 cd /opt/eierverkauf
 git init -q
-git remote add origin https://github.com/muelley86/eierverkauf.git
+git remote add origin https://github.com/muelleyshome/eierverkauf.git
 git fetch origin
 git reset --hard "v$(cat VERSION)"
 
@@ -186,7 +186,7 @@ anschließendem `git --version`.
 ### Schritt 4.3 — Quellcode klonen (30 Sek.)
 
 ```bash
-git clone https://github.com/muelley86/eierverkauf.git /tmp/eierverkauf-source
+git clone https://github.com/muelleyshome/eierverkauf.git /tmp/eierverkauf-source
 cd /tmp/eierverkauf-source
 git checkout "$(git describe --tags --abbrev=0)"   # neuester Release-Tag
 ```
@@ -256,7 +256,7 @@ Bei der Frage „Helper-Menü jetzt starten?" → wähle **Nein**, wir machen er
 ```bash
 cd /opt/eierverkauf
 git init -q
-git remote add origin https://github.com/muelley86/eierverkauf.git
+git remote add origin https://github.com/muelleyshome/eierverkauf.git
 git fetch origin
 git reset --hard "v$(cat VERSION)"
 ```
@@ -345,8 +345,8 @@ cd /opt/eierverkauf && git remote -v
 
 Erwartete Ausgabe:
 ```
-origin  https://github.com/muelley86/eierverkauf.git (fetch)
-origin  https://github.com/muelley86/eierverkauf.git (push)
+origin  https://github.com/muelleyshome/eierverkauf.git (fetch)
+origin  https://github.com/muelleyshome/eierverkauf.git (push)
 ```
 
 Wenn leer: Schritt 4.5 nachholen.
@@ -746,7 +746,7 @@ fällt dann auf einfaches Text-IO zurück.
 
 ```
 remote: Invalid username or token. Password authentication is not supported …
-fatal: Authentication failed for 'https://github.com/muelley86/eierverkauf.git/'
+fatal: Authentication failed for 'https://github.com/muelleyshome/eierverkauf.git/'
 ```
 
 **Ursache:** Das Repo ist privat. GitHub erlaubt seit 2021 keine Passwort-Authentifizierung
@@ -755,7 +755,7 @@ mehr für Git-Operationen.
 **Lösungen:**
 
 1. **Einfachster Weg — Repo öffentlich machen.** Code enthält keine Credentials oder
-   Geschäftsgeheimnisse. Browser: <https://github.com/muelley86/eierverkauf/settings> →
+   Geschäftsgeheimnisse. Browser: <https://github.com/muelleyshome/eierverkauf/settings> →
    Danger Zone → „Change visibility" → Public.
 
 2. **Deploy-Key (SSH, read-only).** Beste Lösung wenn privat bleiben muss:
@@ -763,7 +763,7 @@ mehr für Git-Operationen.
    ssh-keygen -t ed25519 -f /root/.ssh/eierverkauf_deploy -N "" -C "eierverkauf-lxc"
    cat /root/.ssh/eierverkauf_deploy.pub
    ```
-   Den ausgegebenen Key auf <https://github.com/muelley86/eierverkauf/settings/keys> als
+   Den ausgegebenen Key auf <https://github.com/muelleyshome/eierverkauf/settings/keys> als
    Deploy Key einfügen (Read-only). Dann SSH-Config:
    ```bash
    cat >> /root/.ssh/config <<'EOF'
@@ -776,13 +776,13 @@ mehr für Git-Operationen.
    chmod 600 /root/.ssh/config
    ssh -T -o StrictHostKeyChecking=accept-new git@github.com
    ```
-   Statt der `https://`-URL überall `git@github.com:muelley86/eierverkauf.git` nutzen.
+   Statt der `https://`-URL überall `git@github.com:muelleyshome/eierverkauf.git` nutzen.
 
 3. **Personal Access Token (PAT).** GitHub-Account → Settings → Developer settings →
    Personal access tokens → Fine-grained → Generate. Scope „Contents: Read-only" auf dem
    Repo. Token kopieren, dann clonen mit:
    ```bash
-   git clone https://muelley86:<TOKEN>@github.com/muelley86/eierverkauf.git /tmp/eierverkauf-source
+   git clone https://muelley86:<TOKEN>@github.com/muelleyshome/eierverkauf.git /tmp/eierverkauf-source
    ```
    ⚠️ Der Token landet sichtbar in `/opt/eierverkauf/.git/config` — weniger sauber.
 
@@ -798,7 +798,7 @@ error: remote origin already exists.
 **Lösung:** Mit `git remote -v` prüfen, ob die URL stimmt. Falls ja → ignorieren, du bist fertig.
 Falls die URL falsch ist:
 ```bash
-git remote set-url origin https://github.com/muelley86/eierverkauf.git
+git remote set-url origin https://github.com/muelleyshome/eierverkauf.git
 ```
 
 ### 11.3 — Dienst startet nicht
@@ -1129,7 +1129,7 @@ rm -rf /opt/eierverkauf       # Achtung: enthält Daten + Backups!
 ### Versions-Konvention
 
 - **Tags** auf GitHub: `v<MAJOR>.<MINOR>.<PATCH>` (z. B. `v1.16.5`) — **empfohlene Update-Referenz**
-  für Produktivserver. Liste unter <https://github.com/muelley86/eierverkauf/tags>.
+  für Produktivserver. Liste unter <https://github.com/muelleyshome/eierverkauf/tags>.
   Jede Version ab `v1.0.0` ist getaggt — einzige Ausnahme `v1.10.0`: Sie wurde zusammen
   mit `v1.11.0` in einem Commit ausgeliefert; wer „1.10.0" braucht, nimmt `v1.11.0`.
 - **`VERSION`-Datei** im Repo: enthält die Versionsnummer in Klartext, wird vom Helper gelesen
