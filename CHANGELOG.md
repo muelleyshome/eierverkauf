@@ -39,6 +39,7 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 - **`install.sh` → „Reparieren"** löschte WAL-Datei, Sicherungen und Logs.
 - **Docker-Build** scheiterte, weil `CHANGELOG.md` ausgeschlossen war. Datenbank-Sicherungen
   gelangen nicht mehr ins Abbild.
+- Nach „Reparieren" mit einer neueren Version scheiterte jedes weitere `eierverkauf update`.
 - Konfiguration lehnt unbekannte Artikel und Faktoren außerhalb 0–10.000 ab; „1,5" wurde
   vorher als leer gespeichert.
 
@@ -47,6 +48,8 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
   bereinigt. Vorher entsteht `data/eierverkauf.db.pre-nan-bereinigung.bak`.
 
 ### Hinweise zum Update
+- Dieses Update in der Konsole starten, nicht per Cron: Der bisherige Verwaltungsbefehl
+  bricht ohne Terminal ab (ohne etwas zu verändern).
 - Das Update auf diese Version läuft noch mit dem alten Verwaltungsbefehl; der neue
   Rollback gilt ab dem darauffolgenden Update.
 - Node.js wird durch `eierverkauf update` nicht angehoben, siehe DEPLOYMENT.md §11.10.

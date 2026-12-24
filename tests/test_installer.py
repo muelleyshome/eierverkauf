@@ -91,3 +91,23 @@ def test_node_version_wird_noch_gepflegt():
     # Node 20 erhält seit April 2026 keine Updates mehr.
     assert "setup_24.x" in INSTALLER.read_text()
     assert "FROM node:24" in (INSTALLER.parent / "Dockerfile").read_text()
+
+
+@pytest.mark.skipif(not (shutil.which("rsync") and shutil.which("git")), reason="rsync/git fehlt")
+def test_nach_reparatur_mit_neuerer_version_bleibt_update_moeglich(tmp_path):
+    ergebnis = _lauf(tmp_path, f"""
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=T GIT_COMMITTER_NAME=T
+export GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_EMAIL=t@example.invalid
+git init -q -b main "$SCRIPT_DIR"; cd "$SCRIPT_DIR"
+echo 1 > VERSION; git add .; git commit -qm 1
+git clone -q "$SCRIPT_DIR" "$APP_DIR"
+echo 2 > VERSION; echo x > neue_datei; git add .; git commit -qm 2
+code_kopieren
+git -C "$APP_DIR" status --short
+echo 3 > VERSION; echo y > neue_datei; git commit -qam 3
+git -C "$APP_DIR" pull -q --ff-only origin main
+""")
+
+    assert ergebnis.returncode == 0, ergebnis.stderr
+    assert ergebnis.stdout == ""
+    assert (tmp_path / "app/VERSION").read_text() == "3\n"

@@ -164,6 +164,13 @@ code_kopieren() {
         --exclude 'data/*.db*' --exclude 'backups' --exclude 'uploads' \
         --exclude '/logs' --exclude '__pycache__' --exclude '.git' \
         "$SCRIPT_DIR/" "$APP_DIR/"
+    # Git im App-Ordner auf den kopierten Stand stellen (ohne Dateien zu
+    # ändern). Sonst gälten sie als örtliche Änderungen, und jedes weitere
+    # `eierverkauf update` würde abbrechen.
+    if [ -d "$APP_DIR/.git" ] && [ -d "$SCRIPT_DIR/.git" ]; then
+        git -C "$APP_DIR" fetch -q "$SCRIPT_DIR" HEAD
+        git -C "$APP_DIR" reset -q --mixed FETCH_HEAD
+    fi
 }
 
 install_steps() {
