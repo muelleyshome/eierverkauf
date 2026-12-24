@@ -12,7 +12,7 @@ je nach Zeitraum), Kunden, Artikel, Ranking, Belege, Zeitraumvergleich (Zeitraum
 derselbe Zeitraum im Vorjahr, Monat für Monat), Jahresvergleich, Import, Konfiguration.
 
 **Filter oben rechts:** Zeitraum (Schnellwahl oder eigene Daten) und — auf Übersicht,
-Kunden, Artikel, Belege, Zeitraum- und Jahresvergleich — ein Kundenfilter mit
+Kunden, Artikel (Liste und Detailseite), Belege, Zeitraum- und Jahresvergleich — ein Kundenfilter mit
 Mehrfachauswahl und Suche. Beide gelten seitenübergreifend, werden pro Browser gespeichert
 und wirken auch auf die Exporte.
 
@@ -47,7 +47,7 @@ Voraussetzungen: Debian 13 (Trixie) oder kompatibel, Root-Rechte, Internetzugang
 ```bash
 # 1) Repository klonen (oder Dateien manuell nach /tmp/eierverkauf kopieren)
 cd /tmp
-git clone <REPO-URL> eierverkauf
+git clone https://github.com/muelley86/eierverkauf.git eierverkauf
 cd eierverkauf
 
 # 2) Interaktiv installieren (whiptail-Dialoge, Fortschrittsanzeige)
@@ -63,13 +63,13 @@ Der Installer:
 3. Erkennt vorhandene Installation und bietet **Reparieren / Neu installieren / Abbrechen**.
 4. Zeigt eine Gauge-Fortschrittsanzeige durch alle Schritte:
    - System-Pakete (`python3 python3-venv git curl whiptail sqlite3 rsync` + WeasyPrint-Abhängigkeiten)
-   - Node.js 20 LTS via NodeSource
+   - Node.js 24 LTS via NodeSource
    - System-User `eierverkauf` (ohne Login-Shell)
    - `/opt/eierverkauf/{data,uploads,backups,logs}`
    - Python-venv + `pip install -r requirements.txt`
    - `npm install` + `npm run build`
    - Systemd-Unit `eierverkauf.service`
-   - Symlink `/usr/local/bin/eierverkauf` → Helper-Script
+   - Verwaltungsbefehl `/usr/local/bin/eierverkauf` (root-eigene Kopie des Helper-Scripts)
 5. Aktiviert und startet den Dienst.
 6. Zeigt URL (`http://<IP>:8050`) und bietet an, das Helper-Menü zu öffnen.
 
@@ -99,7 +99,7 @@ eierverkauf
 | 6 | Logs anzeigen (live) | `journalctl -u eierverkauf -f --no-pager` |
 | 7 | Datenbank-Backup | SQLite `VACUUM INTO` nach `/opt/eierverkauf/backups/`; behält automatisch nur die letzten 10 |
 | 8 | Backup wiederherstellen | Auswahl-Menü aus vorhandenen Backups, Service-Stop/Restore/Start |
-| 9 | Deinstallieren | Doppelte Bestätigung, optional Backup vor Löschung, vollständige Entfernung |
+| 9 | Deinstallieren | Doppelte Bestätigung, optional Backup vor Löschung, vollständige Entfernung **inklusive Daten und Backups** |
 | 0 | Beenden | |
 
 ### Direkte Subkommandos (für Skripte/Cron)
@@ -141,23 +141,23 @@ eierverkauf            # Menü öffnen → "2) Update durchführen"
 sudo eierverkauf update
 ```
 
-Vor jedem Update wird automatisch ein Datenbank-Backup angelegt. Bei einem Fehler (z. B. Git-Konflikt, Build-Fehler) erfolgt **automatischer Rollback**: das Backup wird zurückgespielt und der Service neu gestartet.
+Vor jedem Update wird automatisch ein Datenbank-Backup angelegt. Bei einem Fehler (z. B. Git-Konflikt, Build-Fehler) oder wenn die neue Version nicht antwortet, erfolgt **automatischer Rollback** auf Code, Pakete und Daten des vorherigen Stands (Einzelheiten: DEPLOYMENT.md §6.3).
 
 **Voraussetzung**: `/opt/eierverkauf` muss ein Git-Working-Copy mit Remote `origin/main` sein. Falls nicht, einmalig einrichten:
 
 ```bash
 cd /opt/eierverkauf
 sudo git init
-sudo git remote add origin <REPO-URL>
+sudo git remote add origin https://github.com/muelley86/eierverkauf.git
 sudo git fetch origin
-sudo git checkout -t origin/main
+sudo git reset --hard "v$(cat VERSION)"
 ```
 
 ---
 
 ## Backup & Restore
 
-Backups liegen unter `/opt/eierverkauf/backups/` als `eierverkauf_YYYY-MM-DD_HH-MM.db`. Es werden automatisch nur die letzten 10 Backups behalten.
+Backups liegen unter `/opt/eierverkauf/backups/` als `eierverkauf_YYYY-MM-DD_HH-MM-SS.db`. Es werden automatisch nur die letzten 10 Backups behalten.
 
 ```bash
 eierverkauf backup    # Backup erstellen
@@ -188,8 +188,8 @@ Vor dem Debian-Deployment können Sie die App lokal testen.
 
 | Komponente | Mindestversion | Hinweis |
 |---|---|---|
-| Python | 3.12 | inkl. `pip` und `venv` |
-| Node.js | 20 LTS | inkl. `npm` |
+| Python | 3.12 (Server: 3.13) | inkl. `pip` und `venv` |
+| Node.js | 22 LTS (empfohlen: 24 LTS) | inkl. `npm` |
 | (optional) GTK | für WeasyPrint | siehe [Troubleshooting](#weasyprint-windows--macos) |
 
 ### Schnellstart Windows (PowerShell)
@@ -257,7 +257,8 @@ Spiegelt die Debian-Produktivumgebung. Volumes für `data/`, `uploads/`, `backup
 │   ├── export_router.py
 │   ├── konfiguration_router.py
 │   ├── kundenfilter.py                  (Query-Parameter `kunden`, Mehrfachauswahl)
-│   └── sicherheit.py                    (Host-/Origin-Prüfung, CSRF-Schutz)
+│   ├── sicherheit.py                    (Host-/Origin-Prüfung, CSRF-Schutz, Schutz-Header)
+│   └── diagnose.py                      (meldet langsame und hängende Anfragen)
 ├── data/                                Datenschicht
 │   ├── db.py                            (SQLite-Connection, Schema-Init)
 │   ├── importer.py                      (CSV-Parser + Eier-Berechnung)
@@ -265,6 +266,7 @@ Spiegelt die Debian-Produktivumgebung. Volumes für `data/`, `uploads/`, `backup
 │   ├── verlauf.py                       (Zeitraum-Verlauf Tag/Woche/Monat + Vorjahr)
 │   └── eierverkauf.db                   (Produktiv-DB, gitignoriert)
 ├── export/                              Excel- und PDF-Erzeugung
+│   ├── darstellung.py                   (Titel, Datums- und Monatstexte)
 │   ├── excel_export.py
 │   ├── pdf_export.py
 │   └── assets/buchenhof-baum.png        (Logo für den PDF-Kopf)
@@ -284,14 +286,15 @@ Spiegelt die Debian-Produktivumgebung. Volumes für `data/`, `uploads/`, `backup
 │       ├── assets/                      (Buchenhof-Wortmarke)
 │       ├── lib/                         (Formatierung, Datum, Vergleich, Kundenfilter,
 │       │                                 Farbschema, Diagrammfarben; *.test.ts = Vitest)
-│       ├── hooks/useIstMobil.ts
+│       ├── hooks/                       (useLaden, useIstMobil)
 │       ├── context/ZeitraumContext.tsx  (globaler Zeitraumfilter)
 │       ├── context/KundenFilterContext.tsx (globaler Kundenfilter)
 │       ├── components/
 │       │   ├── Layout.tsx, KPICard.tsx, PageHeader.tsx
 │       │   ├── ZeitraumFilter.tsx, KundenFilter.tsx, FarbschemaUmschalter.tsx
 │       │   ├── VergleichsAnsicht.tsx    (Diagramm + Tabelle der Vergleichsseiten)
-│       │   ├── DataTable.tsx, ChartToggle.tsx
+│       │   ├── DataTable.tsx, ChartToggle.tsx, Umschalter.tsx
+│       │   ├── Geladen.tsx, NichtGefunden.tsx, EmptyState.tsx (Lade-, Fehler-, Leerzustände)
 │       │   └── ui/                      (shadcn-Komponenten)
 │       └── pages/
 │           ├── Dashboard.tsx, Import.tsx
@@ -309,6 +312,7 @@ Spiegelt die Debian-Produktivumgebung. Volumes für `data/`, `uploads/`, `backup
 ├── dev-start.ps1, dev-start.sh           Lokaler Dev-Start
 ├── Dockerfile, docker-compose.yml        Container-Tests
 ├── tests/                               Backend-Tests (pytest)
+├── docs/design.md                       Design-Regeln „Buchenhof"
 ├── VERSION, CHANGELOG.md, README.md
 └── requirements.txt
 ```
@@ -325,12 +329,12 @@ Get-NetTCPConnection -LocalPort 8050   # Windows-PowerShell
 ```
 
 ### Python-Version zu alt
-Debian Trixie liefert Python 3.12 mit. Bei älteren Distributionen aus den `deadsnakes`-Backports installieren.
+Debian Trixie liefert Python 3.13 mit. Bei älteren Distributionen aus den `deadsnakes`-Backports installieren.
 
 ### Node-Version zu alt
-Der Installer richtet NodeSource Node 20 LTS ein. Bei manueller Installation:
+Der Installer richtet NodeSource Node 24 LTS ein. Bei manueller Installation:
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo bash -
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo bash -
 sudo apt-get install -y nodejs
 ```
 
@@ -351,7 +355,7 @@ npm run build
 ### Datenbank zurücksetzen (Achtung: alle Daten löschen!)
 ```bash
 sudo systemctl stop eierverkauf
-sudo rm /opt/eierverkauf/data/eierverkauf.db
+sudo rm -f /opt/eierverkauf/data/eierverkauf.db{,-wal,-shm}
 sudo systemctl start eierverkauf
 ```
 
@@ -409,12 +413,10 @@ falschen Quellspalte landete, wenn die reale CSV eine andere
 Spaltenreihenfolge oder weniger Spalten hatte.
 
 Wenn der Umsatz trotzdem `0` ist:
-1. Importhistorie öffnen, **auf den Dateinamen klicken** → `/import/:id`
-   öffnet die Detail-Seite. Falls eine Amber-Box mit „Spalte ‚Gesamt' nicht
-   im Header gefunden" erscheint, fehlt die Spalte tatsächlich in der CSV
-   — neuer Export aus dem Warenwirtschaftssystem mit aktiviertem
-   Gesamt-Feld nötig.
-2. In den Tabs „Fehlerhaft" / „Übersprungen" zeigt die Spalte „Rohdaten"
+1. CSV erneut importieren und unter „Ergebnis" die **Hinweise zur Datei** lesen. Steht dort,
+   dass die Spalte „Gesamt" nicht gefunden wurde oder Beträge nicht lesbar sind, liegt es an
+   der CSV — neuer Export aus dem Warenwirtschaftssystem mit aktiviertem Gesamt-Feld nötig.
+2. Auf der Detailseite (`/import/:id`, Klick auf den Dateinamen): In den Tabs „Fehlerhaft" / „Übersprungen" zeigt die Spalte „Rohdaten"
    die tatsächlich eingelesenen Werte. Wenn `Gesamt`-Werte da stehen, der
    Umsatz aber 0 ist: Bug, bitte melden.
 

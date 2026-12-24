@@ -1,3 +1,6 @@
+> **Historisch.** Ursprünglicher Auftrag zur Erstellung der App, nur zur Nachvollziehbarkeit aufbewahrt.
+> Vieles ist überholt. Maßgeblich sind `CLAUDE.md`, `README.md` und `DEPLOYMENT.md`.
+
 # Prompt für Claude Code
 
 Bitte lese zunächst die `CLAUDE.md` im Projektverzeichnis vollständig durch. Sie ist die maßgebliche Spezifikation.

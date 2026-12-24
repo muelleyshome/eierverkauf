@@ -5,7 +5,7 @@ Sie ist für Admin·innen ohne Python-/Node-Vorkenntnisse geschrieben — wenn d
 Debian-/Ubuntu-Server eine Shell öffnen und Befehle einfügen kannst, reicht das.
 
 > **Repository:** <https://github.com/muelley86/eierverkauf>
-> **Aktuelle Version:** `v1.1.0`
+> **Aktuelle Version:** siehe Datei `VERSION` bzw. [Tags auf GitHub](https://github.com/muelley86/eierverkauf/tags)
 > **Zielplattform:** Debian 13 „Trixie" (Ubuntu 22.04+ funktioniert auch, wird aber nicht aktiv getestet)
 
 ---
@@ -38,7 +38,7 @@ apt-get update && apt-get install -y git
 
 git clone https://github.com/muelley86/eierverkauf.git /tmp/eierverkauf-source
 cd /tmp/eierverkauf-source
-git checkout v1.1.0
+git checkout "$(git describe --tags --abbrev=0)"   # neuester Release-Tag
 bash install.sh
 
 # Nach erfolgreichem Installer: /opt/eierverkauf zum Git-Working-Copy machen
@@ -46,7 +46,7 @@ cd /opt/eierverkauf
 git init -q
 git remote add origin https://github.com/muelley86/eierverkauf.git
 git fetch origin
-git reset --hard v1.1.0
+git reset --hard "v$(cat VERSION)"
 
 # Aufräumen + Smoke-Test
 rm -rf /tmp/eierverkauf-source
@@ -69,7 +69,7 @@ Proxmox, Incus/LXD oder direkt auf einem Linux-Host läuft. Die App ist dafür g
 unprivilegierten LXC zu laufen. Du kannst sie alternativ auch auf einer normalen VM oder direkt
 auf Hardware betreiben — die Anleitung ist identisch.
 
-**Debian Trixie** — Debian Version 13, das stabile Release ab Mitte 2025. Liefert Python 3.12
+**Debian Trixie** — Debian Version 13, das stabile Release ab Mitte 2025. Liefert Python 3.13
 und alle nötigen System-Bibliotheken (für PDF-Export). Ubuntu 22.04+ funktioniert ebenfalls.
 
 **FastAPI / uvicorn** — Das Backend der App ist in Python geschrieben. uvicorn ist der
@@ -107,7 +107,7 @@ Der Installer lädt Software aus diesen Quellen:
 | Domain | Wofür |
 |---|---|
 | `deb.debian.org` | apt-Pakete (Python, Git, WeasyPrint-Libs) |
-| `deb.nodesource.com` | Node.js 20 LTS |
+| `deb.nodesource.com` | Node.js 24 LTS |
 | `registry.npmjs.org` | Frontend-Abhängigkeiten |
 | `github.com` | Quellcode der App (clone) |
 
@@ -188,15 +188,15 @@ anschließendem `git --version`.
 ```bash
 git clone https://github.com/muelley86/eierverkauf.git /tmp/eierverkauf-source
 cd /tmp/eierverkauf-source
-git checkout v1.1.0
+git checkout "$(git describe --tags --abbrev=0)"   # neuester Release-Tag
 ```
 
 Erwartete Ausgabe:
 ```
 Cloning into '/tmp/eierverkauf-source'...
 …
-Note: switching to 'v1.1.0'.
-HEAD is now at 30655c2 feat: UI-Redesign 'Warm Editorial' …
+Note: switching to 'vX.Y.Z'.
+HEAD is now at … 
 ```
 
 > **Wichtig:** Wir clonen nach `/tmp/`, **nicht** direkt nach `/opt/eierverkauf`. Der Installer
@@ -217,7 +217,7 @@ Danach läuft eine Fortschritts-Anzeige (Gauge 0 → 100 %) durch diese Phasen �
 |---|---|
 | 5 | apt-Pakete aktualisieren |
 | 15 | Systempakete: Python 3, Git, Whiptail, SQLite, WeasyPrint-Libs (Pango, Cairo, Harfbuzz) |
-| 25 | Node.js 20 LTS aus NodeSource-Repository |
+| 25 | Node.js 24 LTS aus NodeSource-Repository |
 | 35 | Systembenutzer `eierverkauf` anlegen (nologin-Shell) |
 | 40 | Verzeichnisse `/opt/eierverkauf/{data,uploads,backups,logs}` |
 | 45 | Code per rsync von `/tmp/eierverkauf-source` nach `/opt/eierverkauf` (ohne `.git`) |
@@ -234,7 +234,7 @@ Am Ende erscheint:
 Installation erfolgreich
 Eierverkauf-App ist eingerichtet.
 
-Version:  1.1.0
+Version:  X.Y.Z
 Dienst:   active
 URL:      http://192.168.X.Y:8050
 Befehl:   eierverkauf
@@ -258,7 +258,7 @@ cd /opt/eierverkauf
 git init -q
 git remote add origin https://github.com/muelley86/eierverkauf.git
 git fetch origin
-git reset --hard v1.1.0
+git reset --hard "v$(cat VERSION)"
 ```
 
 Erwartete Ausgaben:
@@ -266,13 +266,13 @@ Erwartete Ausgaben:
 git init -q                  → keine Ausgabe (still)
 git remote add …             → keine Ausgabe
 git fetch origin             → "remote: Enumerating objects…" + Downloadzahlen
-git reset --hard v1.1.0      → "HEAD is now at 30655c2 feat: UI-Redesign …"
+git reset --hard "v…"        → "HEAD is now at …"
 ```
 
 > **Was passiert hier?** `install.sh` hat den `.git`-Ordner bewusst nicht mitkopiert. Wir
 > initialisieren ihn jetzt neu, verbinden ihn mit GitHub und setzen den HEAD-Pointer auf
 > den Release-Tag — die Working-Copy-Dateien selbst werden nicht angefasst, weil sie
-> bereits dem Code von `v1.1.0` entsprechen.
+> bereits dem Code dieser Version entsprechen.
 
 ### Schritt 4.6 — Aufräumen + Smoke-Test (10 Sek.)
 
@@ -285,14 +285,14 @@ Erwartete Ausgabe von `eierverkauf status`:
 ```
 === Status ===
 Dienst:        active
-Version:       1.1.0
+Version:       X.Y.Z
 DB-Größe:      0K
 Datensätze:    0
 Letzter Import: Noch kein Import
 URL:           http://192.168.X.Y:8050
 ```
 
-Wenn `Dienst: active` und `Version: 1.1.0` stehen → **Installation erfolgreich abgeschlossen.**
+Wenn `Dienst: active` und die installierte Version stehen → **Installation erfolgreich abgeschlossen.**
 
 ---
 
@@ -307,23 +307,24 @@ Was du erwarten solltest:
 
 | Bereich | Inhalt direkt nach Installation |
 |---|---|
-| Links (Sidebar) | „Kerba BIO-EI GBR"-Logo + Nav: Übersicht / Kunden / Artikel / Ranking / Jahresvergleich / Import |
-| Oben | Großer Editorial-Titel **„Übersicht"** + Untertitel „KPIs, Topkunden und Verlauf auf einen Blick." |
-| Mitte | KPI-Karten zeigen **0** (Eier · Stück), **0,00 €** (Umsatz), **0** (Kunden), **0** (Positionen) |
-| Verlauf-Chart | Leer — Achsen sichtbar, aber keine Linien |
-| Aktivität (rechts unten) | „Noch keine Imports." |
+| Links (dunkle Seitenleiste) | Buchenhof-Logo + Übersicht / Kunden / Artikel / Ranking / Belege / Zeitraumvergleich / Jahresvergleich / Import / Konfiguration |
+| Oben | Titel **„Übersicht"**, rechts Kunden- und Zeitraumfilter |
+| Mitte | Karten zeigen **0** (Verkaufte Eier), **0,00 €** (Umsatz), **0** (Kunden), **0** (Positionen) |
+| Verlauf und Ranglisten | „Keine Verkäufe im gewählten Zeitraum." |
+| Letzte Imports (rechts unten) | „Noch keine Imports" |
 
 Wenn das so aussieht: **Backend + Frontend laufen einwandfrei.**
 
 ### 5.2 — Erste CSV importieren
 
 1. In der Sidebar links: **Import** anklicken.
-2. **CSV-Datei auswählen** → dein Warenwirtschafts-Export.
-3. **Hochladen** → Toast erscheint („CSV erfolgreich importiert: X Zeilen").
-4. Klick auf den Toast oder direkt **Import** → Eintrag in der Tabelle → Details prüfen:
-   - `Zeilen importiert` sollte ≈ Anzahl Datenzeilen im CSV sein
-   - `Zeilen übersprungen` = Duplikate (beim ersten Import normalerweise 0)
-   - `Zeilen fehlerhaft` = 0, sonst Klick auf Eintrag → Details ansehen
+2. Datei in das Feld ziehen oder auswählen → Vorschau der ersten Zeilen erscheint.
+3. **Importieren** → Meldung „Import abgeschlossen: X Zeilen".
+4. Unter **Ergebnis** bzw. über den Dateinamen in **Frühere Importe** prüfen:
+   - *Importiert* sollte ≈ Anzahl Datenzeilen im CSV sein
+   - *Übersprungen* = Duplikate (beim ersten Import normalerweise 0)
+   - *Fehlerhaft* = 0, sonst Klick auf den Dateinamen → Zeilen mit Grund
+   - *Hinweise zur Datei* (falls vorhanden) lesen, z. B. unlesbare Beträge
 
 5. Zurück auf **Übersicht** → KPIs sind jetzt gefüllt, Sparklines erscheinen, Verlaufs-Chart
    zeigt Monatsverlauf.
@@ -360,13 +361,13 @@ eierverkauf update
 
 Was passiert (Gauge zeigt jeden Schritt):
 
-1. **Pre-Update-Backup** der DB nach `/opt/eierverkauf/backups/eierverkauf-YYYYMMDD-HHMMSS.db`
+1. **Backup** der DB (scheitert es, bricht das Update ab, ohne etwas zu ändern) nach `/opt/eierverkauf/backups/eierverkauf_YYYY-MM-DD_HH-MM-SS.db`
 2. `git fetch origin`
 3. `git pull --ff-only origin main`
 4. `pip install -r requirements.txt` im venv
 5. `npm ci` im `frontend/` (strikt nach `package-lock.json` — reproduzierbar)
 6. `npm run build`
-7. `systemctl restart eierverkauf`
+7. Dienst neu starten und prüfen, ob die App antwortet (bis zu 90 Sekunden)
 
 Bei Erfolg: Gauge auf 100 %, anschließend eine Box mit der neuen Versionsnummer und dem
 relevanten CHANGELOG-Abschnitt.
@@ -375,12 +376,18 @@ Dauer: typisch **3–8 Minuten**, je nachdem wie viele Pakete sich geändert hab
 
 ### 6.3 — Bei Fehler: automatischer Rollback
 
-Wenn ein Schritt scheitert (Git-Konflikt, npm-Timeout, Build-Fehler):
+Wenn ein Schritt scheitert (Git-Konflikt, npm-Timeout, Build-Fehler) oder die neue Version
+nach dem Neustart nicht antwortet, stellt der Helper den vorherigen Stand her:
 
-1. Helper stoppt den Service.
-2. Spielt das Pre-Update-Backup zurück.
-3. Startet den Service neu — **du landest auf dem vorherigen Stand, ohne Datenverlust.**
-4. Zeigt Fehlermeldung + Pfad zum Detail-Log.
+1. Code zurück auf den vorherigen Commit, Python-Pakete und gebautes Frontend ebenso.
+2. Die Datenbank bleibt unangetastet, solange die neue Version noch nicht gestartet war.
+   War sie gestartet, wird der Stand von unmittelbar vor dem Neustart zurückgespielt —
+   Importe während des Updates gehen nicht verloren.
+3. Fehlermeldung + Auszug aus dem Detail-Log. Bei „ACHTUNG: Rollback unvollständig" nennt
+   die Meldung Backup und Arbeitsordner; dann `eierverkauf status` prüfen.
+
+> Das Update **auf** die erste Version mit diesem Verhalten läuft noch mit dem alten
+> Verwaltungsbefehl (er wird dabei erst ersetzt).
 
 Du kannst dann nachsehen:
 ```bash
@@ -401,7 +408,7 @@ Wenn du nicht den aktuellen `main`-Stand, sondern einen spezifischen Release-Tag
 ```bash
 cd /opt/eierverkauf
 git fetch origin --tags
-git checkout v1.2.0          # gewünschter Tag — Liste auf GitHub unter "Tags"
+git checkout vX.Y.Z          # gewünschter Tag — Liste auf GitHub unter "Tags"
 ./venv/bin/pip install -r requirements.txt
 (cd frontend && npm ci && npm run build)
 systemctl restart eierverkauf
@@ -442,7 +449,7 @@ Was wird gesichert: die SQLite-Datenbank `/opt/eierverkauf/data/eierverkauf.db`.
 Was **nicht** gesichert wird: hochgeladene CSV-Dateien (`uploads/`) — die kommen aus dem
 Warenwirtschaftssystem und können dort erneut exportiert werden, falls nötig.
 
-Wo Backups liegen: `/opt/eierverkauf/backups/eierverkauf-YYYYMMDD-HHMMSS.db`.
+Wo Backups liegen: `/opt/eierverkauf/backups/eierverkauf_YYYY-MM-DD_HH-MM-SS.db`.
 
 ### 7.2 — Manuelles Backup
 
@@ -452,7 +459,8 @@ eierverkauf backup
 
 Ergebnis:
 ```
-Backup angelegt: /opt/eierverkauf/backups/eierverkauf-20260512-143022.db
+Backup erstellt:
+/opt/eierverkauf/backups/eierverkauf_2026-05-12_14-30-22.db
 Größe: 1,4M
 ```
 
@@ -468,7 +476,7 @@ Beispiel-Cron auf einem **anderen** Server (Backup-Host), der per SSH den LXC er
 
 ```bash
 # Beispiel: täglich 02:30 alle Backups vom LXC ziehen
-30 2 * * * rsync -av --delete \
+30 2 * * * rsync -av \
   eierverkauf-lxc:/opt/eierverkauf/backups/ \
   /pfad/auf/backup-host/eierverkauf-backups/
 ```
@@ -505,18 +513,9 @@ systemctl start eierverkauf
 
 ### 7.6 — Backup-Retention (Alte Backups aufräumen)
 
-Der `backups/`-Ordner wird **nicht** automatisch aufgeräumt — über Monate sammelt sich da
-einiges an. Manuelles Aufräumen, z. B. „nur die letzten 30 behalten":
-
-```bash
-find /opt/eierverkauf/backups -name "eierverkauf-*.db" -type f \
-  | sort -r | tail -n +31 | xargs -r rm
-```
-
-Als Cron-Job einmal pro Woche:
-```bash
-0 3 * * 1 find /opt/eierverkauf/backups -name "eierverkauf-*.db" -type f | sort -r | tail -n +31 | xargs -r rm
-```
+Bei jedem Backup (auch vor Updates) behält der Helper **nur die 10 neuesten** `.db`-Dateien in
+`backups/` und löscht ältere. Aufräumen von Hand ist nicht nötig. Wer länger zurück will,
+kopiert die Backups auf einen anderen Host (§7.4) — dann dort **ohne** `--delete`.
 
 ---
 
@@ -532,20 +531,20 @@ eierverkauf backup
 ls -lh /opt/eierverkauf/backups/ | tail -3
 ```
 
-Den neuesten Backup-Dateinamen merken (z. B. `eierverkauf-20260511-220015.db`).
+Den neuesten Backup-Dateinamen merken (z. B. `eierverkauf_2026-05-11_22-00-15.db`).
 
 ### Schritt 8.2 — Backup auf neuen Server übertragen
 
 ```bash
 # Von deinem Arbeitsplatz aus:
-scp root@<alter-server>:/opt/eierverkauf/backups/eierverkauf-20260511-220015.db \
+scp root@<alter-server>:/opt/eierverkauf/backups/eierverkauf_2026-05-11_22-00-15.db \
     root@<neuer-server>:/tmp/db.bak
 ```
 
 Oder direkt zwischen den Servern (alter Server muss SSH-Schlüssel auf neuen haben):
 ```bash
 ssh root@<alter-server> \
-  "scp /opt/eierverkauf/backups/eierverkauf-20260511-220015.db root@<neuer-server>:/tmp/db.bak"
+  "scp /opt/eierverkauf/backups/eierverkauf_2026-05-11_22-00-15.db root@<neuer-server>:/tmp/db.bak"
 ```
 
 ### Schritt 8.3 — Restore auf neuem Server
@@ -554,6 +553,7 @@ ssh root@<alter-server> \
 ssh root@<neuer-server>
 systemctl stop eierverkauf
 cp /tmp/db.bak /opt/eierverkauf/data/eierverkauf.db
+rm -f /opt/eierverkauf/data/eierverkauf.db-wal /opt/eierverkauf/data/eierverkauf.db-shm   # siehe §7.5
 chown eierverkauf:eierverkauf /opt/eierverkauf/data/eierverkauf.db
 systemctl start eierverkauf
 ```
@@ -577,7 +577,9 @@ Bei aktiver Migration erscheint:
 [migration] verkaufspositionen: 8423 Zeilen migriert
 ```
 
-Wenn die DB schon v1.0.4+ war: kein `[migration]`-Eintrag, alles läuft normal weiter.
+Spätere Versionen bringen weitere Migrationen mit (siehe CHANGELOG, „Datenmigration"). Jede legt
+vorher eine Sicherheitskopie `data/eierverkauf.db.pre-….bak` an. Ist die DB schon aktuell,
+erscheint kein `[migration]`-Eintrag.
 
 ### Schritt 8.5 — Validierung im Browser
 
@@ -873,7 +875,8 @@ du -sh /opt/eierverkauf/*
 ```
 
 Üblicher Übeltäter: `frontend/node_modules` (~400 MB, nötig fürs Bauen — **nicht löschen**)
-und `backups/` über Monate gesammelt. Letzteres aufräumen wie in §7.6.
+und alte Sicherheitskopien `data/*.bak` von Schema-Migrationen. Läuft die App seit Längerem
+fehlerfrei, können diese nach einem frischen `eierverkauf backup` gelöscht werden.
 
 ### 11.9 — Logs sammeln (für Support-Anfragen)
 
@@ -906,10 +909,10 @@ tail -30 /tmp/eierverkauf-update.log
 Häufige Ursachen:
 
 1. **Node-Version zu alt für neue Abhängigkeiten** (Log: `EBADENGINE` / „Unsupported engine").
-   Prüfen mit `node -v`. Bei Alt-Installationen mit Node < 20.19 auf das aktuelle
-   Node 20 LTS heben:
+   Prüfen mit `node -v`. Neuinstallationen erhalten Node 24 LTS; Alt-Installationen
+   mit Node 20 so anheben (Node 20 wird seit April 2026 nicht mehr gepflegt):
    ```bash
-   curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+   curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
    apt-get install -y nodejs
    ```
 2. **Registry nicht erreichbar** (Log: `ECONNRESET`, `ETIMEDOUT`, `EAI_AGAIN`). Updates
@@ -918,8 +921,7 @@ Häufige Ursachen:
 3. **Disk voll** (Log: `ENOSPC`) → siehe §11.8.
 
 Das Update ist gefahrlos wiederholbar: `npm ci` baut node_modules ohnehin jedes Mal neu
-auf, und die Datenbank wurde beim Abbruch automatisch aus dem Pre-Update-Backup
-wiederhergestellt. Nach behobener Ursache also einfach nochmal `eierverkauf update`.
+auf, und beim Abbruch wurde der vorherige Stand wiederhergestellt (§6.3). Nach behobener Ursache also einfach nochmal `eierverkauf update`.
 
 ### 11.11 — App hängt während/nach Import-Löschung (Performance-Diagnose)
 
@@ -1101,12 +1103,12 @@ Komfortabel über den Helper:
 eierverkauf uninstall
 ```
 
-Fragt nach, ob die Daten (`data/`, `uploads/`, `backups/`) erhalten bleiben sollen. Bei „nein"
-wird `/opt/eierverkauf` komplett entfernt, der systemd-Service und der
-`/usr/local/bin/eierverkauf`-Befehl ebenfalls.
+⚠️ **Entfernt `/opt/eierverkauf` vollständig — samt Datenbank und allen Backups.** Es gibt keine
+Möglichkeit, `data/` oder `backups/` dabei zu behalten.
 
-Bei „ja" bleibt `/opt/eierverkauf/data/` und `/opt/eierverkauf/backups/` für einen späteren
-Restore liegen.
+Der Helper fragt zweimal nach und bietet dann ein letztes Backup an. Bei „Ja" liegt es danach
+unter `/root/eierverkauf_….db`; schlägt es fehl, bricht die Deinstallation ab. Ältere Backups
+vorher selbst sichern, z. B. `cp -a /opt/eierverkauf/backups /root/`.
 
 Manuell (falls der Helper nicht funktioniert):
 
@@ -1126,7 +1128,7 @@ rm -rf /opt/eierverkauf       # Achtung: enthält Daten + Backups!
 
 ### Versions-Konvention
 
-- **Tags** auf GitHub: `v<MAJOR>.<MINOR>.<PATCH>` (z. B. `v1.1.0`) — **empfohlene Update-Referenz**
+- **Tags** auf GitHub: `v<MAJOR>.<MINOR>.<PATCH>` (z. B. `v1.16.5`) — **empfohlene Update-Referenz**
   für Produktivserver. Liste unter <https://github.com/muelley86/eierverkauf/tags>.
   Jede Version ab `v1.0.0` ist getaggt — einzige Ausnahme `v1.10.0`: Sie wurde zusammen
   mit `v1.11.0` in einem Commit ausgeliefert; wer „1.10.0" braucht, nimmt `v1.11.0`.
@@ -1144,7 +1146,7 @@ Bei jedem Release sind diese drei Stellen synchron zu halten: `VERSION`, `CHANGE
 ```
 /opt/eierverkauf/
 ├── main.py                     # FastAPI-App-Einstieg
-├── VERSION                     # "1.1.0\n"
+├── VERSION                     # z. B. "1.16.5"
 ├── CHANGELOG.md
 ├── DEPLOYMENT.md               # diese Anleitung
 ├── README.md
@@ -1164,7 +1166,7 @@ Bei jedem Release sind diese drei Stellen synchron zu halten: `VERSION`, `CHANGE
 │   ├── package.json
 │   └── …
 ├── uploads/                    # hochgeladene CSV-Dateien (gitignored)
-├── backups/                    # eierverkauf-YYYYMMDD-HHMMSS.db (gitignored)
+├── backups/                    # eierverkauf_YYYY-MM-DD_HH-MM-SS.db (gitignored)
 ├── logs/                       # gitignored
 └── venv/                       # Python-virtualenv (gitignored)
 ```
@@ -1184,7 +1186,3 @@ Bei jedem Release sind diese drei Stellen synchron zu halten: `VERSION`, `CHANGE
 
 Die App läuft als Linux-User `eierverkauf` (UID & GID werden automatisch vergeben). Login ist
 deaktiviert (`/usr/sbin/nologin`). Home-Verzeichnis: `/opt/eierverkauf`.
-
----
-
-**Letzte Aktualisierung:** v1.1.0 — 12. Mai 2026

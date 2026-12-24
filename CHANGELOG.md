@@ -7,6 +7,47 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Hinzugefügt
+- **Kundenfilter auf der Artikel-Detailseite** samt Excel- und PDF-Export. Bisher
+  zeigte sie trotz gesetztem Filter alle Kunden.
+- **Seite „Nicht gefunden"** für unbekannte Adressen, Kunden, Artikel und Importe.
+- **Fehlerzustand mit „Erneut versuchen"** auf allen Seiten.
+- Schutz-Header (`X-Frame-Options`, `frame-ancestors`, `nosniff`): Die App lässt sich
+  nicht mehr in fremde Seiten einbetten.
+- Grenzen: CSV-Upload höchstens 50 MB, Verlauf höchstens 5.000 Punkte.
+- `GET /api/belege/positionen` findet auch Belege ohne Nummer.
+
+### Geändert
+- **Umbenannte Kunden erscheinen einmal**, mit dem jüngsten Namen; vorher je Schreibweise
+  eine Zeile. Belege behalten den damaligen Namen.
+- „Umsatz nach Verpackung" ist nach Umsatz sortiert.
+- Excel- und PDF-Titel nennen Kunde, Artikel und Jahr; Datumsangaben sind deutsch.
+- Zahlenspalten sind einheitlich rechtsbündig, Tabellenzeilen per Tastatur bedienbar.
+- Server-Installation mit Node.js 24 LTS statt 20.
+- npm-Pakete mit bekannten Lücken aktualisiert, ungenutzte Pakete entfernt.
+
+### Behoben
+- **Import verlor Zeilen ohne Hinweis**, etwa bei zu vielen Spalten oder einem offenen
+  Anführungszeichen. Sie stehen jetzt mit echter CSV-Zeilennummer im Protokoll.
+- Unlesbare Beträge und Pack-Codes erzeugen einen Hinweis nach dem Import.
+- Leere Felder wurden als Text „nan" gespeichert.
+- Fehlermeldungen zeigten nur „AxiosError … 400" statt der Ursache.
+- Nach einem Ladefehler standen alte Zahlen unter dem neu gewählten Zeitraum.
+- **`eierverkauf update`** nimmt bei Fehlern auch Code, Pakete und Frontend zurück, prüft,
+  ob die neue Version antwortet, und bricht bei fehlgeschlagenem Backup ab.
+- **`install.sh` → „Reparieren"** löschte WAL-Datei, Sicherungen und Logs.
+- Konfiguration lehnt unbekannte Artikel und Faktoren außerhalb 0–10.000 ab; „1,5" wurde
+  vorher als leer gespeichert.
+
+### Datenmigration
+- Beim ersten Start werden „nan"-Texte in Rechnungsnummer, Einheit und Beschreibung
+  bereinigt. Vorher entsteht `data/eierverkauf.db.pre-nan-bereinigung.bak`.
+
+### Hinweise zum Update
+- Das Update auf diese Version läuft noch mit dem alten Verwaltungsbefehl; der neue
+  Rollback gilt ab dem darauffolgenden Update.
+- Node.js wird durch `eierverkauf update` nicht angehoben, siehe DEPLOYMENT.md §11.10.
+
 ## [1.16.5] - 2026-11-05
 
 ### Hinzugefügt
