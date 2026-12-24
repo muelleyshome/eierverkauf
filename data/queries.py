@@ -311,18 +311,25 @@ def belege_uebersicht(
         conn.close()
 
 
-def beleg_positionen(rechnungsnummer: str, rechnungsdatum: str) -> list[dict]:
-    """Einzelne Positionen eines Belegs (gleiche Rechnungsnummer + gleiches Datum)."""
+def beleg_positionen(
+    rechnungsnummer: Optional[str], rechnungsdatum: str, kundennummer: Optional[str] = None
+) -> list[dict]:
+    """Einzelne Positionen eines Belegs (Rechnungsnummer + Datum, optional Kunde).
+
+    ``rechnungsnummer=None`` findet Belege ohne Nummer.
+    """
     sql = """
         SELECT artikel_code, beschreibung, menge, einheit, pack_code,
                eier_stueck, preis_einheit, gesamt
         FROM verkaufspositionen
-        WHERE rechnungsnummer = ? AND rechnungsdatum = ?
+        WHERE rechnungsnummer IS ? AND rechnungsdatum = ?
+          AND (? IS NULL OR kundennummer = ?)
         ORDER BY id
     """
     conn = get_conn()
     try:
-        return [_row_to_dict(r) for r in conn.execute(sql, (rechnungsnummer, rechnungsdatum)).fetchall()]
+        return [_row_to_dict(r) for r in conn.execute(
+            sql, (rechnungsnummer, rechnungsdatum, kundennummer, kundennummer)).fetchall()]
     finally:
         conn.close()
 

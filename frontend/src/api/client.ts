@@ -143,7 +143,8 @@ export interface RankingZeile {
 }
 
 export interface BelegeZeile {
-  rechnungsnummer: string;
+  /** null, wenn der Export keine Rechnungsnummer enthielt. */
+  rechnungsnummer: string | null;
   /** ISO YYYY-MM-DD */
   rechnungsdatum: string;
   kundennummer: string;
@@ -297,12 +298,14 @@ export async function getBelege(z: Zeitraum): Promise<BelegeZeile[]> {
 }
 
 export async function getBelegPositionen(
-  rechnungsnummer: string,
-  datum: string,
+  beleg: Pick<BelegeZeile, "rechnungsnummer" | "rechnungsdatum" | "kundennummer">,
 ): Promise<BelegPosition[]> {
-  const { data } = await api.get<BelegPosition[]>(
-    `/belege/${encodeURIComponent(rechnungsnummer)}/positionen?datum=${encodeURIComponent(datum)}`,
-  );
+  const filter = params({}, {
+    datum: beleg.rechnungsdatum,
+    kundennummer: beleg.kundennummer,
+    rechnungsnummer: beleg.rechnungsnummer ?? undefined,
+  });
+  const { data } = await api.get<BelegPosition[]>(`/belege/positionen?${filter}`);
   return data;
 }
 

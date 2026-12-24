@@ -231,3 +231,25 @@ def test_schutz_header_auf_jeder_antwort(client, methode, pfad, header):
     assert antwort.headers["x-frame-options"] == "DENY"
     assert antwort.headers["x-content-type-options"] == "nosniff"
     assert antwort.headers["content-security-policy"] == "frame-ancestors 'none'"
+
+
+def _belegpositionen(client, **parameter):
+    antwort = client.get("/api/belege/positionen", params=parameter)
+    assert antwort.status_code == 200
+    return [p["gesamt"] for p in antwort.json()]
+
+
+def test_positionen_eines_belegs_ohne_nummer(client):
+    _position("2026-01-10", "10001", "A", 1, 1.0, rg=None)
+    _position("2026-01-10", "10002", "B", 1, 2.0, rg=None)
+
+    assert _belegpositionen(client, datum="2026-01-10", kundennummer="10001") == [1.0]
+
+
+def test_positionen_passen_zu_kunde_und_nummer_mit_schraegstrich(client):
+    _position("2026-01-10", "10001", "A", 1, 1.0, rg="R/1")
+    _position("2026-01-10", "10002", "B", 1, 2.0, rg="R/1")
+    _position("2026-01-11", "10001", "A", 1, 3.0, rg="R/1")
+
+    assert _belegpositionen(
+        client, datum="2026-01-10", kundennummer="10001", rechnungsnummer="R/1") == [1.0]

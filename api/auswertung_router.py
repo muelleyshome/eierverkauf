@@ -124,6 +124,16 @@ def belege(
     return queries.belege_uebersicht(_iso(von), _iso(bis), kunden)
 
 
+@router.get("/belege/positionen")
+def beleg_positionen_gefiltert(
+    datum: date = Query(..., description="Rechnungsdatum als ISO-String (YYYY-MM-DD)"),
+    kundennummer: str = Query(...),
+    rechnungsnummer: Optional[str] = Query(None, description="Leer = Beleg ohne Nummer"),
+) -> list[dict]:
+    """Wie ``/belege/{rechnungsnummer}/positionen``, auch ohne Nummer oder mit ``/`` darin."""
+    return queries.beleg_positionen(rechnungsnummer or None, datum.isoformat(), kundennummer)
+
+
 @router.get("/belege/{rechnungsnummer}/positionen")
 def beleg_positionen(
     rechnungsnummer: str,
