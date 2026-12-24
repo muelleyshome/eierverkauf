@@ -24,7 +24,8 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 - Excel- und PDF-Titel nennen Kunde, Artikel und Jahr; Datumsangaben sind deutsch.
 - Zahlenspalten sind einheitlich rechtsbündig, Tabellenzeilen per Tastatur bedienbar.
 - Server-Installation mit Node.js 24 LTS statt 20.
-- npm-Pakete mit bekannten Lücken aktualisiert, ungenutzte Pakete entfernt.
+- npm-Pakete ohne bekannte Lücken: React Router 7, Vite 6, Vitest 4. Ungenutzte Pakete
+  entfernt. Node.js 20 genügt weiterhin.
 
 ### Behoben
 - **Import verlor Zeilen ohne Hinweis**, etwa bei zu vielen Spalten oder einem offenen
