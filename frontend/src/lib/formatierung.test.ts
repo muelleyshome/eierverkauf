@@ -2,9 +2,12 @@ import { describe, expect, test } from "vitest";
 import {
   formatBruttoRetouren,
   formatCentJeEi,
+  formatDateigroesse,
+  formatDatumsbereich,
   formatEuro,
   formatVerlaufLabel,
   formatZahl,
+  formatZeitstempel,
   kuerzeText,
 } from "./formatierung";
 
@@ -87,5 +90,36 @@ describe("kuerzeText", () => {
 
   test("kürzt lange Texte auf die Maximallänge inklusive Auslassungszeichen", () => {
     expect(kuerzeText("REWE Markt GmbH, Zweigniederlassung", 12)).toBe("REWE Markt…");
+  });
+});
+
+describe("formatZeitstempel", () => {
+  test.each([
+    ["2026-07-05T14:03:22", "05.07.2026, 14:03 Uhr"],
+    ["2026-07-05 14:03:22", "05.07.2026, 14:03 Uhr"],
+    ["2026-07-05", "05.07.2026"],
+    [null, "—"],
+  ])("%s → %s", (iso, erwartet) => {
+    expect(formatZeitstempel(iso)).toBe(erwartet);
+  });
+});
+
+describe("formatDatumsbereich", () => {
+  test.each([
+    ["2026-01-02 – 2026-03-31", "02.01.2026 – 31.03.2026"],
+    ["2026-01-02 – 2026-01-02", "02.01.2026"],
+    ["—", "—"],
+    [null, "—"],
+  ])("%s → %s", (bereich, erwartet) => {
+    expect(formatDatumsbereich(bereich)).toBe(erwartet);
+  });
+});
+
+describe("formatDateigroesse", () => {
+  test.each([
+    [512, "0,5 KB"],
+    [1024 * 1024 * 2.5, "2,5 MB"],
+  ])("%d Bytes → %s", (bytes, erwartet) => {
+    expect(formatDateigroesse(bytes)).toBe(erwartet);
   });
 });

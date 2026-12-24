@@ -1,32 +1,24 @@
-import { useEffect, useState } from "react";
+import { useCallback } from "react";
 import { useParams } from "react-router-dom";
 import { AlertTriangle, FileSpreadsheet } from "lucide-react";
-import { toast } from "sonner";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { TABELLE_STICKY_ERSTE_SPALTE } from "@/lib/tabelle";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { LadeFehler } from "@/components/Geladen";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader, Panel } from "@/components/PageHeader";
-import { getImportDetail, ImportDetail as ImportDetailDaten } from "@/api/client";
+import { useLaden } from "@/hooks/useLaden";
+import { getImportDetail } from "@/api/client";
 
 export default function ImportDetail() {
   const { id } = useParams<{ id: string }>();
-  const [detail, setDetail] = useState<ImportDetailDaten | null>(null);
-  const [loading, setLoading] = useState(true);
+  const laden = useLaden(useCallback(() => getImportDetail(Number(id)), [id]));
+  const { zustand } = laden;
 
-  useEffect(() => {
-    if (!id) return;
-    setLoading(true);
-    getImportDetail(Number(id))
-      .then(setDetail)
-      .catch((e) => toast.error("Importdetails konnten nicht geladen werden", { description: String(e) }))
-      .finally(() => setLoading(false));
-  }, [id]);
-
-  if (loading) {
+  if (zustand.status === "laedt") {
     return (
       <div className="space-y-4 max-w-[1400px]">
         <Skeleton className="h-8 w-48" />
@@ -36,15 +28,22 @@ export default function ImportDetail() {
     );
   }
 
-  if (!detail) {
+  if (zustand.status === "fehler") {
     return (
       <div className="space-y-8 max-w-[1400px]">
-        <PageHeader back={{ to: "/import", label: "Zur Importhistorie" }} eyebrow="Import" title="Nicht gefunden" />
-        <Panel><p className="text-center text-muted-foreground py-6">Import nicht gefunden.</p></Panel>
+        <PageHeader back={{ to: "/import", label: "Zur Importhistorie" }} eyebrow="Import" title={zustand.nichtGefunden ? "Import nicht gefunden" : "Importdetails"} />
+        <Panel>
+          {zustand.nichtGefunden ? (
+            <p className="py-6 text-center text-muted-foreground">Dieser Import existiert nicht (mehr).</p>
+          ) : (
+            <LadeFehler text={zustand.text} onErneut={laden.erneut} />
+          )}
+        </Panel>
       </div>
     );
   }
 
+  const detail = zustand.daten;
   const keineDetails = detail.fehler.length === 0 && detail.duplikat.length === 0;
   const aelterer = keineDetails && (detail.zeilen_fehlerhaft > 0 || detail.zeilen_uebersprungen > 0);
 

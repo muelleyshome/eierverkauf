@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { ColumnDef } from "@tanstack/react-table";
-import { toast } from "sonner";
 import { DataTable } from "@/components/DataTable";
 import { PageHeader, Panel } from "@/components/PageHeader";
+import { Geladen } from "@/components/Geladen";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useLaden } from "@/hooks/useLaden";
 import { useZeitraum } from "@/context/ZeitraumContext";
 import { useKundenFilter } from "@/context/KundenFilterContext";
 import { ArtikelZeile, getArtikel } from "@/api/client";
@@ -15,24 +16,11 @@ export default function Artikel() {
   const { von, bis } = useZeitraum();
   const { kunden } = useKundenFilter();
   const navigate = useNavigate();
-  const [daten, setDaten] = useState<ArtikelZeile[]>([]);
-  const [loading, setLoading] = useState(true);
+  const liste = useLaden(
+    useCallback(() => getArtikel({ von, bis, kunden }), [von, bis, kunden]),
+  );
 
-  useEffect(() => {
-    let abgebrochen = false;
-    setLoading(true);
-    getArtikel({ von, bis, kunden })
-      .then((d) => {
-        if (!abgebrochen) setDaten(d);
-      })
-      .catch((e) => toast.error("Artikelliste konnte nicht geladen werden", { description: String(e) }))
-      .finally(() => {
-        if (!abgebrochen) setLoading(false);
-      });
-    return () => {
-      abgebrochen = true;
-    };
-  }, [von, bis, kunden]);
+  const anzahl = liste.zustand.status === "bereit" ? `${formatZahl(liste.zustand.daten.length)} ` : "";
 
   const columns = useMemo<ColumnDef<ArtikelZeile>[]>(
     () => [
@@ -102,20 +90,20 @@ export default function Artikel() {
         withKundenFilter
         eyebrow="Artikel"
         title="Was verkauft wurde"
-        subtitle={`${daten.length} Artikel im gewählten Zeitraum.`}
+        subtitle={`${anzahl}Artikel im gewählten Zeitraum.`}
       />
       <Panel title="Vollständige Liste">
-        {loading ? (
-          <Skeleton className="h-96" />
-        ) : (
-          <DataTable
-            columns={columns}
-            data={daten}
-            filterPlatzhalter="Artikel filtern…"
-            initialSorting={[{ id: "umsatz", desc: true }]}
-            onRowClick={(z) => navigate(`/artikel/${encodeURIComponent(z.artikel_code)}`)}
-          />
-        )}
+        <Geladen laden={liste} platzhalter={<Skeleton className="h-96" />}>
+          {(daten) => (
+            <DataTable
+              columns={columns}
+              data={daten}
+              filterPlatzhalter="Artikel filtern…"
+              initialSorting={[{ id: "umsatz", desc: true }]}
+              onRowClick={(z) => navigate(`/artikel/${encodeURIComponent(z.artikel_code)}`)}
+            />
+          )}
+        </Geladen>
       </Panel>
     </div>
   );

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ColumnDef } from "@tanstack/react-table";
-import { toast } from "sonner";
 import { DataTable } from "@/components/DataTable";
 import { PageHeader, Panel } from "@/components/PageHeader";
+import { Geladen } from "@/components/Geladen";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
@@ -20,11 +20,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { TABELLE_STICKY_ERSTE_SPALTE } from "@/lib/tabelle";
+import { useLaden } from "@/hooks/useLaden";
 import { useZeitraum } from "@/context/ZeitraumContext";
 import { useKundenFilter } from "@/context/KundenFilterContext";
 import {
   BelegeZeile,
-  BelegPosition,
   exportExcelUrl,
   getBelege,
   getBelegPositionen,
@@ -39,54 +39,82 @@ function einheitLabel(einheit: string | null, packCode: number | null): string {
   return einheit;
 }
 
+/** Einzelpositionen des gewählten Belegs (im Dialog). */
+function BelegPositionen({ beleg }: { beleg: BelegeZeile }) {
+  const positionen = useLaden(useCallback(() => getBelegPositionen(beleg), [beleg]));
+  return (
+    <Geladen laden={positionen} platzhalter={<Skeleton className="h-64" />}>
+      {(zeilen) => zeilen.length === 0 ? (
+        <div className="text-sm text-muted-foreground py-4">Keine Positionen gefunden.</div>
+      ) : (
+        <div className="overflow-hidden rounded-lg border border-rule">
+          <Table className={TABELLE_STICKY_ERSTE_SPALTE}>
+            <TableHeader>
+              <TableRow className="border-rule hover:bg-transparent">
+                <TableHead className="tabular-nums text-xs text-muted-foreground">
+                  Artikel
+                </TableHead>
+                <TableHead className="tabular-nums text-xs text-muted-foreground">
+                  Beschreibung
+                </TableHead>
+                <TableHead className="tabular-nums text-xs text-muted-foreground text-right">
+                  Menge
+                </TableHead>
+                <TableHead className="tabular-nums text-xs text-muted-foreground">
+                  Einheit
+                </TableHead>
+                <TableHead className="tabular-nums text-xs text-muted-foreground text-right">
+                  Eier
+                </TableHead>
+                <TableHead className="tabular-nums text-xs text-muted-foreground text-right">
+                  Preis
+                </TableHead>
+                <TableHead className="tabular-nums text-xs text-muted-foreground text-right">
+                  Gesamt
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {zeilen.map((p, idx) => (
+                <TableRow key={idx} className="border-rule">
+                  <TableCell className="text-sm text-ink">{p.artikel_code ?? "—"}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {p.beschreibung ?? "—"}
+                  </TableCell>
+                  <TableCell className="text-sm tabular-nums text-right">
+                    {formatZahl(p.menge, p.menge % 1 === 0 ? 0 : 2)}
+                  </TableCell>
+                  <TableCell className="text-xs tabular-nums text-muted-foreground">
+                    {einheitLabel(p.einheit, p.pack_code)}
+                  </TableCell>
+                  <TableCell className="text-sm tabular-nums text-right">
+                    {p.eier_stueck === null ? "—" : formatZahl(p.eier_stueck)}
+                  </TableCell>
+                  <TableCell className="text-sm tabular-nums text-right text-muted-foreground">
+                    {formatEuro(p.preis_einheit)}
+                  </TableCell>
+                  <TableCell className="text-sm tabular-nums text-right text-positive">
+                    {formatEuro(p.gesamt)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </Geladen>
+  );
+}
+
 export default function Belege() {
   const { von, bis } = useZeitraum();
   const { kunden } = useKundenFilter();
-  const [daten, setDaten] = useState<BelegeZeile[]>([]);
-  const [loading, setLoading] = useState(true);
+  const liste = useLaden(
+    useCallback(() => getBelege({ von, bis, kunden }), [von, bis, kunden]),
+  );
   const [ausgewaehlt, setAusgewaehlt] = useState<BelegeZeile | null>(null);
-  const [positionen, setPositionen] = useState<BelegPosition[]>([]);
-  const [positionenLaden, setPositionenLaden] = useState(false);
 
-  useEffect(() => {
-    let abgebrochen = false;
-    setLoading(true);
-    getBelege({ von, bis, kunden })
-      .then((d) => {
-        if (!abgebrochen) setDaten(d);
-      })
-      .catch((e) =>
-        toast.error("Belege konnten nicht geladen werden", { description: String(e) }),
-      )
-      .finally(() => {
-        if (!abgebrochen) setLoading(false);
-      });
-    return () => {
-      abgebrochen = true;
-    };
-  }, [von, bis, kunden]);
-
-  useEffect(() => {
-    if (!ausgewaehlt) {
-      setPositionen([]);
-      return;
-    }
-    let abgebrochen = false;
-    setPositionenLaden(true);
-    getBelegPositionen(ausgewaehlt.rechnungsnummer, ausgewaehlt.rechnungsdatum)
-      .then((p) => {
-        if (!abgebrochen) setPositionen(p);
-      })
-      .catch((e) =>
-        toast.error("Positionen konnten nicht geladen werden", { description: String(e) }),
-      )
-      .finally(() => {
-        if (!abgebrochen) setPositionenLaden(false);
-      });
-    return () => {
-      abgebrochen = true;
-    };
-  }, [ausgewaehlt]);
+  const anzahl = liste.zustand.status === "bereit" ? `${formatZahl(liste.zustand.daten.length)} ` : "";
 
   const columns = useMemo<ColumnDef<BelegeZeile>[]>(
     () => [
@@ -179,21 +207,21 @@ export default function Belege() {
         withKundenFilter
         eyebrow="Belege"
         title="Eiermengen je Beleg"
-        subtitle={`${daten.length} Belege im gewählten Zeitraum. Klick auf eine Zeile zeigt die Einzelpositionen.`}
+        subtitle={`${anzahl}Belege im gewählten Zeitraum. Klick auf eine Zeile zeigt die Einzelpositionen.`}
         exportHref={exportUrl}
       />
       <Panel title="Alle Belege">
-        {loading ? (
-          <Skeleton className="h-96" />
-        ) : (
-          <DataTable
-            columns={columns}
-            data={daten}
-            filterPlatzhalter="Nach Beleg-Nr. oder Kunde filtern…"
-            initialSorting={[{ id: "eier", desc: true }]}
-            onRowClick={(z) => setAusgewaehlt(z)}
-          />
-        )}
+        <Geladen laden={liste} platzhalter={<Skeleton className="h-96" />}>
+          {(daten) => (
+            <DataTable
+              columns={columns}
+              data={daten}
+              filterPlatzhalter="Nach Beleg-Nr. oder Kunde filtern…"
+              initialSorting={[{ id: "eier", desc: true }]}
+              onRowClick={(z) => setAusgewaehlt(z)}
+            />
+          )}
+        </Geladen>
       </Panel>
 
       <Dialog open={ausgewaehlt !== null} onOpenChange={(o) => !o && setAusgewaehlt(null)}>
@@ -217,66 +245,7 @@ export default function Belege() {
             </DialogDescription>
           </DialogHeader>
 
-          {positionenLaden ? (
-            <Skeleton className="h-64" />
-          ) : positionen.length === 0 ? (
-            <div className="text-sm text-muted-foreground py-4">Keine Positionen gefunden.</div>
-          ) : (
-            <div className="overflow-hidden rounded-lg border border-rule">
-              <Table className={TABELLE_STICKY_ERSTE_SPALTE}>
-                <TableHeader>
-                  <TableRow className="border-rule hover:bg-transparent">
-                    <TableHead className="tabular-nums text-xs text-muted-foreground">
-                      Artikel
-                    </TableHead>
-                    <TableHead className="tabular-nums text-xs text-muted-foreground">
-                      Beschreibung
-                    </TableHead>
-                    <TableHead className="tabular-nums text-xs text-muted-foreground text-right">
-                      Menge
-                    </TableHead>
-                    <TableHead className="tabular-nums text-xs text-muted-foreground">
-                      Einheit
-                    </TableHead>
-                    <TableHead className="tabular-nums text-xs text-muted-foreground text-right">
-                      Eier
-                    </TableHead>
-                    <TableHead className="tabular-nums text-xs text-muted-foreground text-right">
-                      Preis
-                    </TableHead>
-                    <TableHead className="tabular-nums text-xs text-muted-foreground text-right">
-                      Gesamt
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {positionen.map((p, idx) => (
-                    <TableRow key={idx} className="border-rule">
-                      <TableCell className="text-sm text-ink">{p.artikel_code ?? "—"}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {p.beschreibung ?? "—"}
-                      </TableCell>
-                      <TableCell className="text-sm tabular-nums text-right">
-                        {formatZahl(p.menge, p.menge % 1 === 0 ? 0 : 2)}
-                      </TableCell>
-                      <TableCell className="text-xs tabular-nums text-muted-foreground">
-                        {einheitLabel(p.einheit, p.pack_code)}
-                      </TableCell>
-                      <TableCell className="text-sm tabular-nums text-right">
-                        {p.eier_stueck === null ? "—" : formatZahl(p.eier_stueck)}
-                      </TableCell>
-                      <TableCell className="text-sm tabular-nums text-right text-muted-foreground">
-                        {formatEuro(p.preis_einheit)}
-                      </TableCell>
-                      <TableCell className="text-sm tabular-nums text-right text-positive">
-                        {formatEuro(p.gesamt)}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
+          {ausgewaehlt && <BelegPositionen beleg={ausgewaehlt} />}
         </DialogContent>
       </Dialog>
     </div>

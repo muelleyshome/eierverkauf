@@ -1,10 +1,11 @@
-import { useEffect, useState, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { ColumnDef } from "@tanstack/react-table";
-import { toast } from "sonner";
 import { DataTable } from "@/components/DataTable";
 import { PageHeader, Panel } from "@/components/PageHeader";
+import { Geladen } from "@/components/Geladen";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useLaden } from "@/hooks/useLaden";
 import { useZeitraum } from "@/context/ZeitraumContext";
 import { useKundenFilter } from "@/context/KundenFilterContext";
 import { getKunden, KundenZeile } from "@/api/client";
@@ -14,24 +15,11 @@ export default function Kunden() {
   const { von, bis } = useZeitraum();
   const { kunden } = useKundenFilter();
   const navigate = useNavigate();
-  const [daten, setDaten] = useState<KundenZeile[]>([]);
-  const [loading, setLoading] = useState(true);
+  const liste = useLaden(
+    useCallback(() => getKunden({ von, bis, kunden }), [von, bis, kunden]),
+  );
 
-  useEffect(() => {
-    let abgebrochen = false;
-    setLoading(true);
-    getKunden({ von, bis, kunden })
-      .then((d) => {
-        if (!abgebrochen) setDaten(d);
-      })
-      .catch((e) => toast.error("Kundenliste konnte nicht geladen werden", { description: String(e) }))
-      .finally(() => {
-        if (!abgebrochen) setLoading(false);
-      });
-    return () => {
-      abgebrochen = true;
-    };
-  }, [von, bis, kunden]);
+  const anzahl = liste.zustand.status === "bereit" ? `${formatZahl(liste.zustand.daten.length)} ` : "";
 
   const columns = useMemo<ColumnDef<KundenZeile>[]>(
     () => [
@@ -112,20 +100,20 @@ export default function Kunden() {
         withKundenFilter
         eyebrow="Kunden"
         title="Wer hat bestellt"
-        subtitle={`${daten.length} Kunden im gewählten Zeitraum.`}
+        subtitle={`${anzahl}Kunden im gewählten Zeitraum.`}
       />
       <Panel title="Vollständige Liste">
-        {loading ? (
-          <Skeleton className="h-96" />
-        ) : (
-          <DataTable
-            columns={columns}
-            data={daten}
-            filterPlatzhalter="Nach Name filtern…"
-            initialSorting={[{ id: "eier", desc: true }]}
-            onRowClick={(z) => navigate(`/kunden/${encodeURIComponent(z.kundennummer)}`)}
-          />
-        )}
+        <Geladen laden={liste} platzhalter={<Skeleton className="h-96" />}>
+          {(daten) => (
+            <DataTable
+              columns={columns}
+              data={daten}
+              filterPlatzhalter="Nach Name filtern…"
+              initialSorting={[{ id: "eier", desc: true }]}
+              onRowClick={(z) => navigate(`/kunden/${encodeURIComponent(z.kundennummer)}`)}
+            />
+          )}
+        </Geladen>
       </Panel>
     </div>
   );

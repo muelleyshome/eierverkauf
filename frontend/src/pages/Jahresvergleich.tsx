@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { useCallback, useMemo, useState } from "react";
 import { Select } from "@/components/ui/select";
+import { Geladen } from "@/components/Geladen";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader, Panel } from "@/components/PageHeader";
 import {
@@ -9,8 +9,9 @@ import {
   VergleichsLegende,
   VergleichsTabelle,
 } from "@/components/VergleichsAnsicht";
-import { exportExcelUrl, exportPdfUrl, getJahresvergleich, JahresvergleichZeile } from "@/api/client";
+import { exportExcelUrl, exportPdfUrl, getJahresvergleich } from "@/api/client";
 import { zeilenAusJahresvergleich } from "@/lib/vergleich";
+import { useLaden } from "@/hooks/useLaden";
 import { useKundenFilter } from "@/context/KundenFilterContext";
 
 const ANZAHL_JAHRE_AUSWAHL = 6;
@@ -19,20 +20,9 @@ export default function Jahresvergleich() {
   const aktuellesJahr = new Date().getFullYear();
   const { kunden } = useKundenFilter();
   const [jahr, setJahr] = useState<number>(aktuellesJahr);
-  const [daten, setDaten] = useState<JahresvergleichZeile[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let ab = false;
-    setLoading(true);
-    getJahresvergleich(jahr, kunden)
-      .then((d) => { if (!ab) setDaten(d); })
-      .catch((e) => toast.error("Jahresvergleich konnte nicht geladen werden", { description: String(e) }))
-      .finally(() => { if (!ab) setLoading(false); });
-    return () => { ab = true; };
-  }, [jahr, kunden]);
-
-  const zeilen = useMemo(() => zeilenAusJahresvergleich(daten), [daten]);
+  const laden = useLaden(useCallback(() => getJahresvergleich(jahr, kunden), [jahr, kunden]));
+  const daten = laden.zustand.status === "bereit" ? laden.zustand.daten : null;
+  const zeilen = useMemo(() => (daten ? zeilenAusJahresvergleich(daten) : []), [daten]);
   const jahrOptionen = Array.from({ length: ANZAHL_JAHRE_AUSWAHL }, (_, i) => aktuellesJahr - i);
   const beschriftung = { labelAktuell: String(jahr), labelVorjahr: String(jahr - 1) };
 
@@ -65,14 +55,18 @@ export default function Jahresvergleich() {
           </div>
         }
       >
-        {loading ? <Skeleton className="h-[260px] sm:h-[360px]" /> : <VergleichsDiagramm zeilen={zeilen} {...beschriftung} />}
+        <Geladen laden={laden} platzhalter={<Skeleton className="h-[260px] sm:h-[360px]" />}>
+          {() => <VergleichsDiagramm zeilen={zeilen} {...beschriftung} />}
+        </Geladen>
       </Panel>
 
-      <Panel>
-        {loading ? <Skeleton className="h-72" /> : (
-          <VergleichsTabelle zeilen={zeilen} ersteSpalte="Monat" {...beschriftung} />
-        )}
-      </Panel>
+      {laden.zustand.status !== "fehler" && (
+        <Panel>
+          {laden.zustand.status === "laedt" ? <Skeleton className="h-72" /> : (
+            <VergleichsTabelle zeilen={zeilen} ersteSpalte="Monat" {...beschriftung} />
+          )}
+        </Panel>
+      )}
     </div>
   );
 }

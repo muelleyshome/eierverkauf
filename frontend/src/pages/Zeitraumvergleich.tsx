@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { useCallback, useMemo } from "react";
+import { Geladen } from "@/components/Geladen";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader, Panel } from "@/components/PageHeader";
 import {
@@ -9,6 +9,7 @@ import {
   VergleichsTabelle,
 } from "@/components/VergleichsAnsicht";
 import { useZeitraum } from "@/context/ZeitraumContext";
+import { useLaden } from "@/hooks/useLaden";
 import { useKundenFilter } from "@/context/KundenFilterContext";
 import { exportExcelUrl, exportPdfUrl, getVerlauf, ZeitraumVerlauf } from "@/api/client";
 import { formatDatum } from "@/lib/formatierung";
@@ -29,19 +30,10 @@ function panelTitel(verlauf: ZeitraumVerlauf | null): string {
 export default function Zeitraumvergleich() {
   const { von, bis } = useZeitraum();
   const { kunden } = useKundenFilter();
-  const [verlauf, setVerlauf] = useState<ZeitraumVerlauf | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let ab = false;
-    setLoading(true);
-    getVerlauf({ von, bis, kunden }, VERGLEICHSEBENE)
-      .then((v) => { if (!ab) setVerlauf(v); })
-      .catch((e) => toast.error("Zeitraumvergleich konnte nicht geladen werden", { description: String(e) }))
-      .finally(() => { if (!ab) setLoading(false); });
-    return () => { ab = true; };
-  }, [von, bis, kunden]);
-
+  const laden = useLaden(
+    useCallback(() => getVerlauf({ von, bis, kunden }, VERGLEICHSEBENE), [von, bis, kunden]),
+  );
+  const verlauf = laden.zustand.status === "bereit" ? laden.zustand.daten : null;
   const zeilen = useMemo(() => (verlauf ? zeilenAusVerlauf(verlauf) : []), [verlauf]);
 
   return (
@@ -64,14 +56,18 @@ export default function Zeitraumvergleich() {
           </div>
         }
       >
-        {loading ? <Skeleton className="h-[260px] sm:h-[360px]" /> : <VergleichsDiagramm zeilen={zeilen} {...BESCHRIFTUNG} />}
+        <Geladen laden={laden} platzhalter={<Skeleton className="h-[260px] sm:h-[360px]" />}>
+          {() => <VergleichsDiagramm zeilen={zeilen} {...BESCHRIFTUNG} />}
+        </Geladen>
       </Panel>
 
-      <Panel>
-        {loading ? <Skeleton className="h-72" /> : (
-          <VergleichsTabelle zeilen={zeilen} ersteSpalte="Monat" {...BESCHRIFTUNG} />
-        )}
-      </Panel>
+      {laden.zustand.status !== "fehler" && (
+        <Panel>
+          {laden.zustand.status === "laedt" ? <Skeleton className="h-72" /> : (
+            <VergleichsTabelle zeilen={zeilen} ersteSpalte="Monat" {...BESCHRIFTUNG} />
+          )}
+        </Panel>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Area,
@@ -10,12 +10,13 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { toast } from "sonner";
 import { KPICard } from "@/components/KPICard";
 import { PageHeader, Panel } from "@/components/PageHeader";
+import { LadeFehler } from "@/components/Geladen";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/EmptyState";
 import { Hen } from "@/components/illustrations/Hen";
+import { useLaden } from "@/hooks/useLaden";
 import { useZeitraum } from "@/context/ZeitraumContext";
 import { useKundenFilter } from "@/context/KundenFilterContext";
 import {
@@ -275,31 +276,21 @@ function LetzteImports({ imports }: { imports: ImportProtokollEintrag[] }) {
 export default function Dashboard() {
   const { von, bis } = useZeitraum();
   const { kunden } = useKundenFilter();
-  const [daten, setDaten] = useState<DashboardResponse | null>(null);
-  const [verlauf, setVerlauf] = useState<ZeitraumVerlauf | null>(null);
-  const [imports, setImports] = useState<ImportProtokollEintrag[] | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let abgebrochen = false;
-    setLoading(true);
-    Promise.all([getDashboard({ von, bis, kunden }), getVerlauf({ von, bis, kunden }), getImportHistorie()])
-      .then(([d, v, i]) => {
-        if (abgebrochen) return;
-        setDaten(d);
-        setVerlauf(v);
-        setImports(i.slice(0, ANZAHL_LETZTE_IMPORTS));
-      })
-      .catch((e) => {
-        toast.error("Übersicht konnte nicht geladen werden", { description: String(e) });
-      })
-      .finally(() => {
-        if (!abgebrochen) setLoading(false);
-      });
-    return () => {
-      abgebrochen = true;
-    };
-  }, [von, bis, kunden]);
+  const laden = useLaden(
+    useCallback(async () => {
+      const zeitraum = { von, bis, kunden };
+      const [daten, verlauf, imports] = await Promise.all([
+        getDashboard(zeitraum),
+        getVerlauf(zeitraum),
+        getImportHistorie(),
+      ]);
+      return { daten, verlauf, imports: imports.slice(0, ANZAHL_LETZTE_IMPORTS) };
+    }, [von, bis, kunden]),
+  );
+  const { zustand } = laden;
+  const { daten, verlauf, imports } = zustand.status === "bereit"
+    ? zustand.daten
+    : { daten: null, verlauf: null, imports: null };
 
   const hatVorjahr = useMemo(
     () => verlauf?.punkte.some((p) => p.vorjahr_eier !== null) ?? false,
@@ -320,18 +311,32 @@ export default function Dashboard() {
     wertText: formatEuro(a.umsatz),
     ziel: `/artikel/${encodeURIComponent(a.artikel_code)}`,
   }));
-  const bereit = !loading && daten !== null;
+
+  const kopf = (
+    <PageHeader
+      eyebrow="Buchenhof Eierverkauf"
+      title="Übersicht"
+      withKundenFilter
+      exportHref={exportExcelUrl({ typ: "ranking", sort: "menge", von, bis, kunden })}
+    />
+  );
+
+  if (zustand.status === "fehler") {
+    return (
+      <div className="max-w-[1400px] space-y-4 md:space-y-6">
+        {kopf}
+        <Panel>
+          <LadeFehler text={zustand.text} onErneut={laden.erneut} />
+        </Panel>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-[1400px] space-y-4 md:space-y-6">
-      <PageHeader
-        eyebrow="Buchenhof Eierverkauf"
-        title="Übersicht"
-        withKundenFilter
-        exportHref={exportExcelUrl({ typ: "ranking", sort: "menge", von, bis, kunden })}
-      />
+      {kopf}
 
-      {bereit ? (
+      {daten ? (
         <KpiBand daten={daten} verlauf={verlauf} />
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -346,7 +351,7 @@ export default function Dashboard() {
           title="Eierverkauf im Zeitraum"
           actions={<Legende hatVorjahr={hatVorjahr} />}
         >
-          {loading || !verlauf ? (
+          {!verlauf ? (
             <Skeleton className="h-[240px] sm:h-[320px]" />
           ) : (
             <VerlaufChart verlauf={verlauf} />
@@ -358,7 +363,7 @@ export default function Dashboard() {
           title="Umsatz nach Verpackung"
           actions={<Link to="/artikel" className={LINK_KLASSEN}>Alle Artikel</Link>}
         >
-          {bereit ? <Rangliste eintraege={topArtikel} balkenKlasse="bg-ink/70" /> : <Skeleton className="h-[260px]" />}
+          {daten ? <Rangliste eintraege={topArtikel} balkenKlasse="bg-ink/70" /> : <Skeleton className="h-[260px]" />}
         </Panel>
       </div>
 
@@ -368,11 +373,11 @@ export default function Dashboard() {
           title="Top-Kunden nach Eiern"
           actions={<Link to="/ranking" className={LINK_KLASSEN}>Ganze Rangliste</Link>}
         >
-          {bereit ? <Rangliste eintraege={topKunden} balkenKlasse="bg-brand" /> : <Skeleton className="h-[260px]" />}
+          {daten ? <Rangliste eintraege={topKunden} balkenKlasse="bg-brand" /> : <Skeleton className="h-[260px]" />}
         </Panel>
 
         <Panel className="lg:col-span-4" title="Letzte Imports">
-          {loading || !imports ? <Skeleton className="h-[200px]" /> : <LetzteImports imports={imports} />}
+          {!imports ? <Skeleton className="h-[200px]" /> : <LetzteImports imports={imports} />}
         </Panel>
       </div>
     </div>

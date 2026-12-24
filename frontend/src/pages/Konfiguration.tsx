@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Info } from "lucide-react";
 import { PageHeader, Panel } from "@/components/PageHeader";
+import { Geladen } from "@/components/Geladen";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,10 @@ import {
   getArtikelEierKonfig,
   putArtikelEierKonfig,
 } from "@/api/client";
+import { useLaden } from "@/hooks/useLaden";
+import { fehlerText } from "@/lib/fehler";
+import { leseFaktor, MAX_FAKTOR } from "@/lib/faktor";
+import { formatZahl } from "@/lib/formatierung";
 
 interface ZeilenHinweis {
   einheit_text: string;
@@ -29,38 +34,15 @@ const HINWEISE: Record<string, ZeilenHinweis> = {
   "Sonstige":         { einheit_text: "Eier pro PACK", hinweis: "Greift nur bei PACK-Positionen — Stück-Positionen zählen 1:1." },
 };
 
-export default function Konfiguration() {
-  const [daten, setDaten] = useState<ArtikelEierKonfig[]>([]);
-  const [werte, setWerte] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
-  const [speichert, setSpeichert] = useState(false);
+function alsEingaben(daten: ArtikelEierKonfig[]): Record<string, string> {
+  return Object.fromEntries(daten.map((e) => [e.artikel_code, e.faktor === null ? "" : String(e.faktor)]));
+}
 
-  useEffect(() => {
-    let abgebrochen = false;
-    setLoading(true);
-    getArtikelEierKonfig()
-      .then((d) => {
-        if (abgebrochen) return;
-        setDaten(d);
-        const initial: Record<string, string> = {};
-        for (const eintrag of d) {
-          initial[eintrag.artikel_code] =
-            eintrag.faktor === null ? "" : String(eintrag.faktor);
-        }
-        setWerte(initial);
-      })
-      .catch((e) =>
-        toast.error("Konfiguration konnte nicht geladen werden", {
-          description: String(e),
-        }),
-      )
-      .finally(() => {
-        if (!abgebrochen) setLoading(false);
-      });
-    return () => {
-      abgebrochen = true;
-    };
-  }, []);
+/** Formular über den geladenen Faktoren; Eingaben bleiben bis zum Speichern lokal. */
+function FaktorenFormular({ start }: { start: ArtikelEierKonfig[] }) {
+  const [daten, setDaten] = useState(start);
+  const [werte, setWerte] = useState(() => alsEingaben(start));
+  const [speichert, setSpeichert] = useState(false);
 
   const hatAenderung = useMemo(() => {
     return daten.some((eintrag) => {
@@ -75,38 +57,93 @@ export default function Konfiguration() {
   }
 
   async function handleSpeichern() {
-    // Leeres Feld → faktor=null. Ungültige Eingabe (negative Zahl, Text) → Toast + Abbruch.
+    // Leeres Feld → faktor=null. Ungültige Eingabe → Toast + Abbruch.
     const payload: ArtikelEierKonfig[] = [];
     for (const eintrag of daten) {
-      const raw = (werte[eintrag.artikel_code] ?? "").trim();
-      if (raw === "") {
-        payload.push({ artikel_code: eintrag.artikel_code, faktor: null });
-        continue;
-      }
-      const num = Number.parseInt(raw, 10);
-      if (Number.isNaN(num) || num < 0) {
+      const faktor = leseFaktor(werte[eintrag.artikel_code] ?? "");
+      if (faktor === undefined) {
         toast.error(`Ungültiger Wert für „${eintrag.artikel_code}"`, {
-          description: "Bitte eine ganze Zahl ≥ 0 eingeben oder leer lassen.",
+          description: `Bitte eine ganze Zahl von 0 bis ${formatZahl(MAX_FAKTOR)} eingeben oder leer lassen.`,
         });
         return;
       }
-      payload.push({ artikel_code: eintrag.artikel_code, faktor: num });
+      payload.push({ artikel_code: eintrag.artikel_code, faktor });
     }
     setSpeichert(true);
     try {
       const antwort = await putArtikelEierKonfig(payload);
       toast.success("Konfiguration gespeichert", {
-        description: `${antwort.neu_berechnete_belege.toLocaleString("de-DE")} Belege neu berechnet.`,
+        description: `${formatZahl(antwort.neu_berechnete_belege)} Belege neu berechnet.`,
       });
       // Lokalen Daten-Snapshot aktualisieren, damit hatAenderung wieder false ist.
       setDaten(payload);
     } catch (e) {
-      toast.error("Speichern fehlgeschlagen", { description: String(e) });
+      toast.error("Speichern fehlgeschlagen", { description: fehlerText(e) });
     } finally {
       setSpeichert(false);
     }
   }
 
+  return (
+    <>
+      <div className="space-y-3">
+        {daten.map((eintrag) => {
+          const meta = HINWEISE[eintrag.artikel_code] ?? { einheit_text: "Eier pro Einheit" };
+          return (
+            <div
+              key={eintrag.artikel_code}
+              className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 rounded-lg border border-rule bg-white/40 px-4 py-3"
+            >
+              <div className="flex-1 min-w-0">
+                <div className="text-base text-ink truncate">
+                  {eintrag.artikel_code}
+                </div>
+                {meta.hinweis && (
+                  <div className="text-xs text-muted-foreground mt-0.5">
+                    {meta.hinweis}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Input
+                  // Textfeld: type="number" liefert bei „1,5" einen leeren Wert — das würde den Faktor löschen.
+                  type="text"
+                  inputMode="numeric"
+                  value={werte[eintrag.artikel_code] ?? ""}
+                  onChange={(e) => setWert(eintrag.artikel_code, e.target.value)}
+                  placeholder="—"
+                  className="h-11 w-24 tabular-nums text-right"
+                  aria-label={`Faktor für ${eintrag.artikel_code}`}
+                />
+                <span className="text-xs tabular-nums text-muted-foreground whitespace-nowrap">
+                  {meta.einheit_text}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-end gap-3">
+        {hatAenderung && !speichert && (
+          <span className="text-xs tabular-nums text-muted-foreground">
+            Ungespeicherte Änderungen
+          </span>
+        )}
+        <Button
+          onClick={handleSpeichern}
+          disabled={speichert || !hatAenderung}
+          className="h-11 min-w-[160px]"
+        >
+          {speichert ? "Speichert…" : "Speichern"}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+export default function Konfiguration() {
+  const konfiguration = useLaden(getArtikelEierKonfig);
   return (
     <div className="space-y-8 max-w-[1400px]">
       <PageHeader
@@ -128,63 +165,9 @@ export default function Konfiguration() {
           </p>
         </div>
 
-        {loading ? (
-          <Skeleton className="h-80" />
-        ) : (
-          <div className="space-y-3">
-            {daten.map((eintrag) => {
-              const meta = HINWEISE[eintrag.artikel_code] ?? { einheit_text: "Eier pro Einheit" };
-              return (
-                <div
-                  key={eintrag.artikel_code}
-                  className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 rounded-lg border border-rule bg-white/40 px-4 py-3"
-                >
-                  <div className="flex-1 min-w-0">
-                    <div className="text-base text-ink truncate">
-                      {eintrag.artikel_code}
-                    </div>
-                    {meta.hinweis && (
-                      <div className="text-xs text-muted-foreground mt-0.5">
-                        {meta.hinweis}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Input
-                      type="number"
-                      inputMode="numeric"
-                      step="1"
-                      min="0"
-                      value={werte[eintrag.artikel_code] ?? ""}
-                      onChange={(e) => setWert(eintrag.artikel_code, e.target.value)}
-                      placeholder="—"
-                      className="h-11 w-24 tabular-nums text-right"
-                      aria-label={`Faktor für ${eintrag.artikel_code}`}
-                    />
-                    <span className="text-xs tabular-nums text-muted-foreground whitespace-nowrap">
-                      {meta.einheit_text}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="mt-6 flex flex-col sm:flex-row sm:items-center sm:justify-end gap-3">
-          {hatAenderung && !speichert && (
-            <span className="text-xs tabular-nums text-muted-foreground">
-              Ungespeicherte Änderungen
-            </span>
-          )}
-          <Button
-            onClick={handleSpeichern}
-            disabled={loading || speichert || !hatAenderung}
-            className="h-11 min-w-[160px]"
-          >
-            {speichert ? "Speichert…" : "Speichern"}
-          </Button>
-        </div>
+        <Geladen laden={konfiguration} platzhalter={<Skeleton className="h-80" />}>
+          {(daten) => <FaktorenFormular start={daten} />}
+        </Geladen>
       </Panel>
     </div>
   );

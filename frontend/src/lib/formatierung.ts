@@ -61,6 +61,28 @@ export function formatDatum(iso: string | null | undefined): string {
   }
 }
 
+/** ISO-Zeitstempel (lokale Zeit) -> 'DD.MM.YYYY, HH:MM Uhr'; ohne Uhrzeit nur das Datum. */
+export function formatZeitstempel(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const [datum, uhrzeit] = iso.split(/[T ]/);
+  return uhrzeit ? `${formatDatum(datum)}, ${uhrzeit.slice(0, 5)} Uhr` : formatDatum(datum);
+}
+
+/** Datumsbereich eines Imports ('YYYY-MM-DD – YYYY-MM-DD') auf Deutsch. */
+export function formatDatumsbereich(bereich: string | null | undefined): string {
+  if (!bereich) return "—";
+  const [von, bis] = bereich.split(" – ");
+  if (!bis) return bereich;
+  return von === bis ? formatDatum(von) : `${formatDatum(von)} – ${formatDatum(bis)}`;
+}
+
+const BYTES_JE_KB = 1024;
+
+export function formatDateigroesse(bytes: number): string {
+  const kb = bytes / BYTES_JE_KB;
+  return kb < BYTES_JE_KB ? `${formatZahl(kb, 1)} KB` : `${formatZahl(kb / BYTES_JE_KB, 1)} MB`;
+}
+
 /** 'YYYY-MM' -> 'Mär 2025' (kurzer Monatsname). */
 export function formatMonat(jahrMonat: string | null | undefined): string {
   if (!jahrMonat) return "—";
@@ -69,6 +91,11 @@ export function formatMonat(jahrMonat: string | null | undefined): string {
   } catch {
     return jahrMonat;
   }
+}
+
+/** Ergänzt je Monatszeile das Achsen-Label für Diagramme. */
+export function mitMonatsLabel<T extends { monat: string }>(zeilen: T[]): (T & { monatLabel: string })[] {
+  return zeilen.map((z) => ({ ...z, monatLabel: formatMonat(z.monat) }));
 }
 
 /** Monatsname zu Zahl 1..12 ('Januar', 'Februar', ...). */

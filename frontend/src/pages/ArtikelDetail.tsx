@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback } from "react";
 import { useParams } from "react-router-dom";
 import {
   Bar, BarChart, Brush, CartesianGrid, Line, LineChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { FileSpreadsheet, FileText } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Geladen } from "@/components/Geladen";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -14,10 +14,12 @@ import {
 import { TABELLE_STICKY_ERSTE_SPALTE } from "@/lib/tabelle";
 import { ChartToggle } from "@/components/ChartToggle";
 import { PageHeader, Panel } from "@/components/PageHeader";
-import { exportExcelUrl, exportPdfUrl, getArtikelMonate, MonatsZeile } from "@/api/client";
+import { exportExcelUrl, exportPdfUrl, getArtikelMonate } from "@/api/client";
+import { useLaden } from "@/hooks/useLaden";
+import { useKundenFilter } from "@/context/KundenFilterContext";
 import { useZeitraum } from "@/context/ZeitraumContext";
 import { artikelLabel } from "@/lib/artikel";
-import { formatCentJeEi, formatEuro, formatMonat, formatZahl } from "@/lib/formatierung";
+import { formatCentJeEi, formatEuro, formatMonat, formatZahl, mitMonatsLabel } from "@/lib/formatierung";
 import { useChartFarben } from "@/lib/chart-farben";
 
 export default function ArtikelDetail() {
@@ -25,39 +27,27 @@ export default function ArtikelDetail() {
   const { code } = useParams<{ code: string }>();
   const artikel = code ?? "";
   const { von, bis } = useZeitraum();
-  const [monate, setMonate] = useState<MonatsZeile[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let ab = false;
-    setLoading(true);
-    getArtikelMonate(artikel, { von, bis })
-      .then((d) => { if (!ab) setMonate(d); })
-      .catch((e) => toast.error("Daten konnten nicht geladen werden", { description: String(e) }))
-      .finally(() => { if (!ab) setLoading(false); });
-    return () => { ab = true; };
-  }, [artikel, von, bis]);
-
-  const chartDaten = useMemo(
-    () => monate.map((m) => ({ ...m, monatLabel: formatMonat(m.monat) })),
-    [monate],
+  const { kunden } = useKundenFilter();
+  const monate = useLaden(
+    useCallback(() => getArtikelMonate(artikel, { von, bis, kunden }), [artikel, von, bis, kunden]),
   );
 
   return (
     <div className="space-y-8 max-w-[1400px]">
       <PageHeader
+        withKundenFilter
         back={{ to: "/artikel", label: "Zur Artikelliste" }}
         eyebrow="Artikel"
         title={<span className="tabular-nums">{artikelLabel(artikel)}</span>}
         actions={
           <>
             <Button asChild variant="outline" size="sm" className="border-rule">
-              <a href={exportExcelUrl({ typ: "artikel_monate", von, bis, code: artikel })} target="_blank" rel="noreferrer">
+              <a href={exportExcelUrl({ typ: "artikel_monate", von, bis, kunden, code: artikel })} target="_blank" rel="noreferrer">
                 <FileSpreadsheet className="h-4 w-4" /> Excel
               </a>
             </Button>
             <Button asChild variant="outline" size="sm" className="border-rule">
-              <a href={exportPdfUrl({ typ: "artikel_monate", von, bis, code: artikel })} target="_blank" rel="noreferrer">
+              <a href={exportPdfUrl({ typ: "artikel_monate", von, bis, kunden, code: artikel })} target="_blank" rel="noreferrer">
                 <FileText className="h-4 w-4" /> PDF
               </a>
             </Button>
@@ -66,11 +56,11 @@ export default function ArtikelDetail() {
       />
 
       <Panel title="Monatsverlauf">
-        {loading ? <Skeleton className="h-[350px]" /> : (
-          <ChartToggle render={(modus) => (
+        <Geladen laden={monate} platzhalter={<Skeleton className="h-[350px]" />}>
+          {(zeilen) => <ChartToggle render={(modus) => (
             <ResponsiveContainer width="100%" height={350}>
               {modus === "bar" ? (
-                <BarChart data={chartDaten} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                <BarChart data={mitMonatsLabel(zeilen)} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
                   <CartesianGrid {...raster} vertical={false} />
                   <XAxis dataKey="monatLabel" stroke={farben.text} tick={achse} />
                   <YAxis tickFormatter={(v: number) => formatZahl(v)} stroke={farben.text} tick={achse} />
@@ -79,7 +69,7 @@ export default function ArtikelDetail() {
                   <Brush dataKey="monatLabel" height={20} stroke={farben.eier} fill={farben.flaeche} />
                 </BarChart>
               ) : (
-                <LineChart data={chartDaten} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+                <LineChart data={mitMonatsLabel(zeilen)} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
                   <CartesianGrid {...raster} vertical={false} />
                   <XAxis dataKey="monatLabel" stroke={farben.text} tick={achse} />
                   <YAxis tickFormatter={(v: number) => formatZahl(v)} stroke={farben.text} tick={achse} />
@@ -89,36 +79,38 @@ export default function ArtikelDetail() {
                 </LineChart>
               )}
             </ResponsiveContainer>
-          )} />
-        )}
+          )} />}
+        </Geladen>
       </Panel>
 
-      <Panel title="Detailwerte">
-        <div className="-mx-4 px-4 sm:-mx-6 sm:px-6 overflow-x-auto">
-          <Table className={TABELLE_STICKY_ERSTE_SPALTE}>
-            <TableHeader>
-              <TableRow className="border-rule">
-                <TableHead className="tabular-nums text-xs">Monat</TableHead>
-                <TableHead className="tabular-nums text-xs">Menge</TableHead>
-                <TableHead className="tabular-nums text-xs">Eier</TableHead>
-                <TableHead className="tabular-nums text-xs">Umsatz</TableHead>
-                <TableHead className="tabular-nums text-xs">Umsatz/Ei</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {monate.map((m) => (
-                <TableRow key={m.monat} className="border-rule">
-                  <TableCell>{formatMonat(m.monat)}</TableCell>
-                  <TableCell className="tabular-nums">{formatZahl(m.menge ?? 0, 2)}</TableCell>
-                  <TableCell className="tabular-nums">{formatZahl(m.eier)}</TableCell>
-                  <TableCell className="tabular-nums">{formatEuro(m.umsatz)}</TableCell>
-                  <TableCell className="tabular-nums">{formatCentJeEi(m.eier_umsatz, m.eier)}</TableCell>
+      {monate.zustand.status === "bereit" && (
+        <Panel title="Detailwerte">
+          <div className="-mx-4 px-4 sm:-mx-6 sm:px-6 overflow-x-auto">
+            <Table className={TABELLE_STICKY_ERSTE_SPALTE}>
+              <TableHeader>
+                <TableRow className="border-rule">
+                  <TableHead className="tabular-nums text-xs">Monat</TableHead>
+                  <TableHead className="tabular-nums text-xs">Menge</TableHead>
+                  <TableHead className="tabular-nums text-xs">Eier</TableHead>
+                  <TableHead className="tabular-nums text-xs">Umsatz</TableHead>
+                  <TableHead className="tabular-nums text-xs">Umsatz/Ei</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </Panel>
+              </TableHeader>
+              <TableBody>
+                {monate.zustand.daten.map((m) => (
+                  <TableRow key={m.monat} className="border-rule">
+                    <TableCell>{formatMonat(m.monat)}</TableCell>
+                    <TableCell className="tabular-nums">{formatZahl(m.menge ?? 0, 2)}</TableCell>
+                    <TableCell className="tabular-nums">{formatZahl(m.eier)}</TableCell>
+                    <TableCell className="tabular-nums">{formatEuro(m.umsatz)}</TableCell>
+                    <TableCell className="tabular-nums">{formatCentJeEi(m.eier_umsatz, m.eier)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </Panel>
+      )}
     </div>
   );
 }

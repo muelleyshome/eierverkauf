@@ -10,19 +10,23 @@ import {
 import { TABELLE_STICKY_ERSTE_SPALTE } from "@/lib/tabelle";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader, Panel } from "@/components/PageHeader";
+import { LadeFehler } from "@/components/Geladen";
+import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/EmptyState";
 import { Hen } from "@/components/illustrations/Hen";
 import {
   deleteImport, getImportHistorie, ImportErgebnis, ImportProtokollEintrag,
   uploadImport, uploadVorschau, VorschauResponse,
 } from "@/api/client";
+import { fehlerText } from "@/lib/fehler";
 import { formatDatum } from "@/lib/formatierung";
 
 export default function Import() {
   const [vorschau, setVorschau] = useState<VorschauResponse | null>(null);
   const [datei, setDatei] = useState<File | null>(null);
   const [protokoll, setProtokoll] = useState<ImportErgebnis | null>(null);
-  const [historie, setHistorie] = useState<ImportProtokollEintrag[]>([]);
+  const [historie, setHistorie] = useState<ImportProtokollEintrag[] | null>(null);
+  const [historieFehler, setHistorieFehler] = useState<string | null>(null);
   const [importiert, setImportiert] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loeschtId, setLoeschtId] = useState<number | null>(null);
@@ -30,8 +34,10 @@ export default function Import() {
   const ladeHistorie = useCallback(async () => {
     try {
       setHistorie(await getImportHistorie());
+      setHistorieFehler(null);
     } catch (e) {
-      toast.error("Importhistorie konnte nicht geladen werden", { description: String(e) });
+      console.error("Importhistorie konnte nicht geladen werden", e);
+      setHistorieFehler(fehlerText(e));
     }
   }, []);
 
@@ -41,10 +47,11 @@ export default function Import() {
   // Erfolg erst melden, wenn die Zeile wirklich aus der Historie verschwunden
   // ist — kippt nur das Flag und die Zeile bleibt, ist die Löschung
   // serverseitig fehlgeschlagen (partielle Daten, erneut löschen nötig).
-  const laeuftLoeschung = historie.some((h) => h.wird_geloescht);
+  const laeuftLoeschung = historie?.some((h) => h.wird_geloescht) ?? false;
   const vorherInLoeschung = useRef<number[]>([]);
 
   useEffect(() => {
+    if (!historie) return;
     const inLoeschung = historie.filter((h) => h.wird_geloescht).map((h) => h.id);
     for (const id of vorherInLoeschung.current) {
       if (inLoeschung.includes(id)) continue;
@@ -75,7 +82,7 @@ export default function Import() {
     try {
       setVorschau(await uploadVorschau(file));
     } catch (e) {
-      toast.error("Vorschau fehlgeschlagen", { description: String(e) });
+      toast.error("Vorschau fehlgeschlagen", { description: fehlerText(e) });
       setVorschau(null);
     } finally { setLoading(false); }
   }, []);
@@ -105,7 +112,7 @@ export default function Import() {
       }
       await ladeHistorie();
     } catch (e) {
-      toast.error("Import fehlgeschlagen", { description: String(e) });
+      toast.error("Import fehlgeschlagen", { description: fehlerText(e) });
     } finally { setLoading(false); }
   };
 
@@ -123,7 +130,7 @@ export default function Import() {
       vorherInLoeschung.current = [...vorherInLoeschung.current, id];
       await ladeHistorie();
     } catch (e) {
-      toast.error("Löschen fehlgeschlagen", { description: String(e) });
+      toast.error("Löschen fehlgeschlagen", { description: fehlerText(e) });
     } finally {
       setLoeschtId(null);
     }
@@ -271,7 +278,11 @@ export default function Import() {
       )}
 
       <Panel title="Frühere Importe">
-        {historie.length === 0 ? (
+        {historieFehler ? (
+          <LadeFehler text={historieFehler} onErneut={() => void ladeHistorie()} />
+        ) : !historie ? (
+          <Skeleton className="h-64" />
+        ) : historie.length === 0 ? (
           <EmptyState
             illustration={<Hen />}
             title="Noch keine Importe"

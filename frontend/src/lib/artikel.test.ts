@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { artikelLabel } from "./artikel";
+import { artikelLabel, istBekannterArtikel } from "./artikel";
 
 describe("artikelLabel", () => {
   test("ergänzt PACK bei 10er Kvp", () => {
@@ -30,5 +30,16 @@ describe("artikelLabel", () => {
     expect(artikelLabel(null)).toBe("—");
     expect(artikelLabel(undefined)).toBe("—");
     expect(artikelLabel("")).toBe("—");
+  });
+});
+
+describe("istBekannterArtikel", () => {
+  test.each(["10er Kvp", "6er Kvp (stk)", "Gewicht (kg)", "Lose 180", "Sonstige"])("kennt %s", (code) => {
+    expect(istBekannterArtikel(code)).toBe(true);
+  });
+
+  test("erkennt unbekannte Codes", () => {
+    expect(istBekannterArtikel("quatsch")).toBe(false);
+    expect(istBekannterArtikel("toString")).toBe(false);
   });
 });

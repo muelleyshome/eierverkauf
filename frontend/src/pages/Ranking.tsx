@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { ColumnDef } from "@tanstack/react-table";
-import { toast } from "sonner";
 import { PageHeader, Panel } from "@/components/PageHeader";
+import { Geladen } from "@/components/Geladen";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DataTable } from "@/components/DataTable";
+import { useLaden } from "@/hooks/useLaden";
 import { useZeitraum } from "@/context/ZeitraumContext";
 import { getRanking, RankingZeile } from "@/api/client";
 import { formatCentJeEi, formatEuro, formatZahl, kuerzeText } from "@/lib/formatierung";
@@ -17,26 +18,16 @@ import { useIstMobil } from "@/hooks/useIstMobil";
 
 type SortMode = "menge" | "umsatz";
 
+const TOP_ANZAHL = 10;
+
 export default function Ranking() {
   const { farben, tooltip, achse, raster } = useChartFarben();
   const istMobil = useIstMobil();
   const { von, bis } = useZeitraum();
   const navigate = useNavigate();
   const [sort, setSort] = useState<SortMode>("menge");
-  const [daten, setDaten] = useState<RankingZeile[]>([]);
-  const [loading, setLoading] = useState(true);
+  const liste = useLaden(useCallback(() => getRanking({ von, bis }, sort), [von, bis, sort]));
 
-  useEffect(() => {
-    let abgebrochen = false;
-    setLoading(true);
-    getRanking({ von, bis }, sort)
-      .then((d) => { if (!abgebrochen) setDaten(d); })
-      .catch((e) => toast.error("Ranking konnte nicht geladen werden", { description: String(e) }))
-      .finally(() => { if (!abgebrochen) setLoading(false); });
-    return () => { abgebrochen = true; };
-  }, [von, bis, sort]);
-
-  const top10 = useMemo(() => daten.slice(0, 10), [daten]);
   const dataKey = sort === "menge" ? "eier" : "umsatz";
   const farbe = sort === "menge" ? farben.eierFlaeche : farben.umsatz;
 
@@ -117,40 +108,40 @@ export default function Ranking() {
       />
 
       <Panel title="Top 10">
-        {loading ? (
-          <Skeleton className="h-[360px] sm:h-[450px]" />
-        ) : (
-          <ResponsiveContainer width="100%" height={istMobil ? 360 : 450}>
-            <BarChart data={top10} layout="vertical" margin={{ top: 4, right: 12, left: 0, bottom: 4 }}>
-              <CartesianGrid {...raster} horizontal={false} />
-              <XAxis type="number" tickFormatter={(v: number) => formatZahl(v)}
-                axisLine={false} tickLine={false} tick={achse} />
-              <YAxis dataKey="kundenname" type="category" width={istMobil ? 104 : 200}
-                tickFormatter={(name: string) => kuerzeText(name, istMobil ? 11 : 28)}
-                axisLine={false} tickLine={false} tick={achse} />
-              <Tooltip
-                formatter={(v: number) => sort === "menge" ? formatZahl(v) : formatEuro(v)}
-                contentStyle={tooltip}
-                labelStyle={{ color: farben.text }}
-              />
-              <Bar isAnimationActive={false} dataKey={dataKey} fill={farbe} radius={[0, 4, 4, 0]} cursor="pointer"
-                onClick={(d: RankingZeile) => navigate(`/kunden/${encodeURIComponent(d.kundennummer)}`)} />
-            </BarChart>
-          </ResponsiveContainer>
-        )}
+        <Geladen laden={liste} platzhalter={<Skeleton className="h-[360px] sm:h-[450px]" />}>
+          {(daten) => (
+            <ResponsiveContainer width="100%" height={istMobil ? 360 : 450}>
+              <BarChart data={daten.slice(0, TOP_ANZAHL)} layout="vertical" margin={{ top: 4, right: 12, left: 0, bottom: 4 }}>
+                <CartesianGrid {...raster} horizontal={false} />
+                <XAxis type="number" tickFormatter={(v: number) => formatZahl(v)}
+                  axisLine={false} tickLine={false} tick={achse} />
+                <YAxis dataKey="kundenname" type="category" width={istMobil ? 104 : 200}
+                  tickFormatter={(name: string) => kuerzeText(name, istMobil ? 11 : 28)}
+                  axisLine={false} tickLine={false} tick={achse} />
+                <Tooltip
+                  formatter={(v: number) => sort === "menge" ? formatZahl(v) : formatEuro(v)}
+                  contentStyle={tooltip}
+                  labelStyle={{ color: farben.text }}
+                />
+                <Bar isAnimationActive={false} dataKey={dataKey} fill={farbe} radius={[0, 4, 4, 0]} cursor="pointer"
+                  onClick={(d: RankingZeile) => navigate(`/kunden/${encodeURIComponent(d.kundennummer)}`)} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </Geladen>
       </Panel>
 
       <Panel title="Vollständige Rangliste">
-        {loading ? (
-          <Skeleton className="h-96" />
-        ) : (
-          <DataTable
-            columns={columns}
-            data={daten}
-            filterPlatzhalter="Kunde filtern…"
-            onRowClick={(z) => navigate(`/kunden/${encodeURIComponent(z.kundennummer)}`)}
-          />
-        )}
+        <Geladen laden={liste} platzhalter={<Skeleton className="h-96" />}>
+          {(daten) => (
+            <DataTable
+              columns={columns}
+              data={daten}
+              filterPlatzhalter="Kunde filtern…"
+              onRowClick={(z) => navigate(`/kunden/${encodeURIComponent(z.kundennummer)}`)}
+            />
+          )}
+        </Geladen>
       </Panel>
     </div>
   );

@@ -17,3 +17,20 @@ export function artikelLabel(code: string | null | undefined): string {
   const einheit = ARTIKEL_EINHEIT[code];
   return einheit ? `${code} (${einheit})` : code;
 }
+
+/** Alle Codes, die normiere_artikel() vergibt — für „Artikel nicht gefunden". */
+const ARTIKEL_CODES: ReadonlySet<string> = new Set([
+  "10er Kvp",
+  "10er Kvp (stk)",
+  "6er Kvp",
+  "6er Kvp (stk)",
+  "Gewicht (kg)",
+  "Lose 180",
+  "Lose 20",
+  "Lose unsortiert",
+  "Sonstige",
+]);
+
+export function istBekannterArtikel(code: string): boolean {
+  return ARTIKEL_CODES.has(code);
+}

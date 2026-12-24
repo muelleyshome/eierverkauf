@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { getKundenAuswahl, KundeOption } from "@/api/client";
 import { useKundenFilter } from "@/context/KundenFilterContext";
 import { filtereKunden, kundenFilterLabel, MAX_KUNDEN, umschalten } from "@/lib/kundenfilter";
+import { fehlerText } from "@/lib/fehler";
 import { cn } from "@/lib/utils";
 
 // SQLite sortiert Umlaute nicht deutsch („Bäckerei“ nach „Brotjanker“).
@@ -20,7 +21,7 @@ function useKundenListe(): { liste: KundeOption[]; laedt: boolean } {
     let ab = false;
     getKundenAuswahl()
       .then((d) => { if (!ab) setListe([...d].sort((x, y) => DEUTSCH.compare(x.kundenname, y.kundenname))); })
-      .catch((e) => toast.error("Kundenliste für den Filter konnte nicht geladen werden", { description: String(e) }))
+      .catch((e) => toast.error("Kundenliste für den Filter konnte nicht geladen werden", { description: fehlerText(e) }))
       .finally(() => { if (!ab) setLaedt(false); });
     return () => { ab = true; };
   }, []);
