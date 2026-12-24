@@ -18,6 +18,7 @@ Robustheit:
 """
 from __future__ import annotations
 
+import csv
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -84,6 +85,16 @@ _HEADER_KEYWORDS = ("Datum", "Nummer", "Kunde", "Menge")
 # stehen über GET /imports/{id} zur Verfügung.
 _FEHLER_DETAILS_MAX = 50
 
+# So viele Zeilennummern nennt eine Sammelwarnung (unlesbare Beträge/Pack-Codes).
+_WARNUNG_BEISPIELE_MAX = 10
+
+# Inhalte, die „kein Wert" bedeuten (keine Warnung wert).
+_LEERE_WERTE = frozenset({"", "nan", "none", "-"})
+
+# Ein in Anführungszeichen stehendes Feld darf höchstens so viele Zeilen umfassen.
+_MAX_ZEILEN_JE_POSITION = 5
+_DATUM_AM_ZEILENANFANG = re.compile(r"\s*\d{1,2}\.\d{1,2}\.\d{2}")
+
 
 @dataclass
 class ImportErgebnis:
@@ -122,7 +133,7 @@ def parse_german_number(value: object) -> Optional[float]:
             return None
         return float(value)
     s = str(value).strip()
-    if not s or s.lower() in ("nan", "none", "-"):
+    if s.lower() in _LEERE_WERTE:
         return None
     # Punkte sind Tausendertrenner, Komma ist Dezimaltrenner.
     s = s.replace(".", "").replace(",", ".")
@@ -357,6 +368,54 @@ def _zuordne_spalten(headers: list[str]) -> Tuple[dict[int, str], list[str]]:
     return mapping, warnungen
 
 
+def _lies_zeilen(file_path: str | Path) -> list[str]:
+    try:
+        with open(file_path, "r", encoding="utf-8-sig") as fp:
+            return [zeile.rstrip("\n") for zeile in fp]
+    except UnicodeDecodeError as exc:
+        raise ValueError(
+            "Die Datei ist nicht als UTF-8 gespeichert. Bitte unverändert aus der "
+            "Warenwirtschaft exportieren oder beim Speichern „CSV UTF-8“ wählen."
+        ) from exc
+
+
+def _felder_ab(zeilen: list[str], start: int, anzahl_spalten: Optional[int]) -> Tuple[list[str], int]:
+    """Zerlegt die Position ab ``start`` in Felder; liefert auch die Zahl ihrer Zeilen.
+
+    Ein Feld in Anführungszeichen darf Zeilenumbrüche enthalten. Ein nicht
+    geschlossenes Anführungszeichen würde aber alle Folgezeilen verschlucken.
+    Mehrere Zeilen gelten deshalb nur dann als eine Position, wenn die
+    Spaltenzahl genau passt und keine Folgezeile mit einem Datum beginnt;
+    sonst ist das Anführungszeichen normaler Text.
+    """
+    fenster = zeilen[start:start + _MAX_ZEILEN_JE_POSITION]
+    # Die leere Zusatzzeile verrät ein bis zum Ende offenes Anführungszeichen.
+    leser = csv.reader([z + "\n" for z in fenster] + [""], delimiter=";")
+    felder = next(leser, [])
+    verbraucht = leser.line_num
+    if verbraucht <= 1:
+        return felder, 1
+    folgezeilen = fenster[1:verbraucht]
+    if (verbraucht <= len(fenster) and len(felder) == anzahl_spalten
+            and not any(_DATUM_AM_ZEILENANFANG.match(z) for z in folgezeilen)):
+        return felder, verbraucht
+    return [
+        f[1:-1].replace('""', '"') if len(f) >= 2 and f[0] == f[-1] == '"' else f
+        for f in zeilen[start].split(";")
+    ], 1
+
+
+def _eindeutige_spalten(kopf: list[str]) -> list[str]:
+    """Macht Spaltennamen eindeutig: zweites '#' → '#.1', leere → 'Spalte <n>'."""
+    vorkommen: Counter = Counter()
+    ergebnis = []
+    for i, roh in enumerate(kopf, start=1):
+        name = roh.strip() or f"Spalte {i}"
+        ergebnis.append(f"{name}.{vorkommen[name]}" if vorkommen[name] else name)
+        vorkommen[name] += 1
+    return ergebnis
+
+
 def parse_csv(file_path: str | Path) -> Tuple[pd.DataFrame, list[str]]:
     """Liest die CSV und liefert (DataFrame mit kanonischen Spaltennamen, Header-Warnungen).
 
@@ -364,27 +423,40 @@ def parse_csv(file_path: str | Path) -> Tuple[pd.DataFrame, list[str]]:
     (siehe ``_finde_header_zeile``). Anschließend werden die Spalten anhand
     ihrer Header-Texte den kanonischen Namen zugeordnet (siehe
     ``_zuordne_spalten``).
+
+    Der Index des DataFrames ist die Zeilennummer in der Datei (1-basiert).
+    ``df.attrs["zeilenfehler"]`` nennt je Zeilennummer Grund und Rohtext der
+    Zeilen, die sich nicht eindeutig den Spalten zuordnen lassen.
     """
+    zeilen = _lies_zeilen(file_path)
     header_idx = _finde_header_zeile(file_path)
-    df = pd.read_csv(
-        str(file_path),
-        sep=";",
-        encoding="utf-8-sig",
-        skiprows=header_idx,
-        dtype=str,
-        engine="python",
-        on_bad_lines="skip",
-    )
-    df.columns = [str(c).strip() for c in df.columns]
-    mapping, warnungen = _zuordne_spalten(list(df.columns))
-    # Rename: gemappte Spalten erhalten den kanonischen Namen; ungemappte
-    # Spalten behalten ihren Original-Header (werden in _row_to_record nicht
-    # abgefragt). Eindeutigkeit ist garantiert, weil _zuordne_spalten jede
-    # Quellspalte höchstens einmal vergibt.
-    rename_dict = {df.columns[i]: canonical for i, canonical in mapping.items()}
-    df = df.rename(columns=rename_dict)
-    # Komplett leere Zeilen entfernen (Pandas liest manchmal eine Schluss-Leerzeile mit).
-    df = df.dropna(how="all").reset_index(drop=True)
+    kopf, _ = _felder_ab(zeilen, header_idx, None)
+    spalten = _eindeutige_spalten(kopf)
+    mapping, warnungen = _zuordne_spalten(spalten)
+    # Gemappte Spalten erhalten den kanonischen Namen; ungemappte behalten
+    # ihren Original-Header (werden in _row_to_record nicht abgefragt).
+    spalten = [mapping.get(i, name) for i, name in enumerate(spalten)]
+
+    daten: list[list[str]] = []
+    nummern: list[int] = []
+    zeilenfehler: dict[int, Tuple[str, str]] = {}
+    i = header_idx + 1
+    while i < len(zeilen):
+        nummer = i + 1
+        felder, verbraucht = _felder_ab(zeilen, i, len(spalten))
+        i += verbraucht
+        if not any(f.strip() for f in felder):
+            continue
+        if any(f.strip() for f in felder[len(spalten):]):
+            zeilenfehler[nummer] = (
+                f"Zu viele Spalten ({len(felder)} statt {len(spalten)}) — "
+                "vermutlich ein Semikolon innerhalb eines Feldes",
+                zeilen[nummer - 1],
+            )
+        felder = felder[:len(spalten)]
+        daten.append(felder + [""] * (len(spalten) - len(felder)))
+        nummern.append(nummer)
+    df = pd.DataFrame(daten, columns=spalten, index=nummern, dtype=object)
 
     # Trailing-Zusammenfassung am Datei-Ende abschneiden: Die letzte Zeile mit
     # parseesbarem Datum markiert das Ende der Daten-Sektion. Alle weiteren
@@ -394,15 +466,16 @@ def parse_csv(file_path: str | Path) -> Tuple[pd.DataFrame, list[str]]:
     if "Datum" in df.columns and len(df) > 0:
         date_valid = df["Datum"].apply(lambda v: parse_german_date(v) is not None)
         if date_valid.any():
-            last_valid = int(date_valid[date_valid].index.max())
-            if last_valid + 1 < len(df):
-                n_dropped = len(df) - (last_valid + 1)
-                df = df.iloc[: last_valid + 1].copy().reset_index(drop=True)
+            letzte = int(date_valid[date_valid].index.max())
+            n_dropped = int((df.index > letzte).sum())
+            if n_dropped:
+                df = df.loc[:letzte].copy()
                 print(
                     f"[parse_csv] {n_dropped} trailing Zeile(n) nach der letzten "
                     f"Datumszeile ignoriert (vermutlich Zusammenfassung)."
                 )
 
+    df.attrs["zeilenfehler"] = {n: f for n, f in zeilenfehler.items() if n in df.index}
     return df, warnungen
 
 
@@ -415,6 +488,12 @@ def vorschau(file_path: str | Path, n: int = 10) -> list[dict]:
 # ---------------------------------------------------------------------------
 # Import
 # ---------------------------------------------------------------------------
+
+def _text(row: pd.Series, spalte: str) -> str:
+    """Feldinhalt ohne Rand-Leerzeichen; fehlende Werte sind '' (nie 'nan')."""
+    wert = row.get(spalte)
+    return "" if wert is None or pd.isna(wert) else str(wert).strip()
+
 
 def _row_to_record(
     row: pd.Series,
@@ -434,17 +513,16 @@ def _row_to_record(
     if menge is None:
         return None, f"Menge '{menge_raw}' nicht numerisch"
 
-    kundennummer = (str(row.get("Kundennummer") or "")).strip()
+    kundennummer = _text(row, "Kundennummer")
     if not kundennummer:
         return None, "Kundennummer fehlt"
-    kundenname = (str(row.get("Kunde") or "")).strip()
+    kundenname = _text(row, "Kunde")
     if not kundenname:
         return None, "Kundenname fehlt"
 
-    einheit_raw = (str(row.get("Einheit") or "")).strip()
-    einheit = einheit_raw if einheit_raw else None
+    einheit = _text(row, "Einheit") or None
 
-    pack_code_raw = (str(row.get("PackCode") or "")).strip()
+    pack_code_raw = _text(row, "PackCode")
     pack_code: Optional[int] = None
     if pack_code_raw and pack_code_raw.lower() != "nan":
         try:
@@ -454,13 +532,13 @@ def _row_to_record(
             # bleibt None). Kein harter Fehler.
             pack_code = None
 
-    beschreibung = (str(row.get("Beschreibung") or "")).strip()
+    beschreibung = _text(row, "Beschreibung")
     artikel_code = normiere_artikel(einheit, pack_code, beschreibung)
     eier = berechne_eier(menge, einheit, artikel_code, konfig)
     groesse = extrahiere_groesse(beschreibung)
     preis = parse_german_number(row.get("Preis"))
     gesamt = parse_german_number(row.get("Gesamt"))
-    rechnungsnummer = (str(row.get("Nummer") or "")).strip() or None
+    rechnungsnummer = _text(row, "Nummer") or None
 
     return (
         {
@@ -494,6 +572,15 @@ def _rohdaten(row: pd.Series, columns: list[str]) -> str:
     return " | ".join(parts)
 
 
+def _sammelwarnung(folge: str, funde: list[Tuple[int, str]]) -> list[str]:
+    """Eine Warnung für alle Fundstellen: 'Zeile 5 („12,50 €“), …'."""
+    if not funde:
+        return []
+    beispiele = ", ".join(f"Zeile {z} („{wert}“)" for z, wert in funde[:_WARNUNG_BEISPIELE_MAX])
+    rest = len(funde) - _WARNUNG_BEISPIELE_MAX
+    return [f"{folge}: {beispiele}" + (f" und {rest} weitere" if rest > 0 else "")]
+
+
 def import_csv(file_path: str | Path, dateiname: str) -> ImportErgebnis:
     """Parst eine CSV-Datei und schreibt die Verkaufspositionen in die DB.
 
@@ -503,8 +590,8 @@ def import_csv(file_path: str | Path, dateiname: str) -> ImportErgebnis:
     Vollständige Detail-Daten (alle Fehler + alle Duplikate, mit Rohdaten)
     werden in ``import_zeilen_protokoll`` persistiert.
     """
-    header_idx = _finde_header_zeile(file_path)
     df, header_warnungen = parse_csv(file_path)
+    zeilenfehler = df.attrs["zeilenfehler"]
     spalten = list(df.columns)
 
     # Eier-Konfig einmal pro Import aus der DB laden (statt pro Zeile).
@@ -514,30 +601,40 @@ def import_csv(file_path: str | Path, dateiname: str) -> ImportErgebnis:
     finally:
         konfig_conn.close()
 
-    # CSV-Zeilennummer = pandas-Index + header_idx + 2
-    #   header_idx ist 0-basiert und zeigt auf die Header-Zeile.
-    #   +1 für 1-basierte Zeilenzählung (wie in Excel),
-    #   +1 weil pandas-Daten unter dem Header beginnen.
-    def csv_zeilennr(pandas_idx: int) -> int:
-        return int(pandas_idx) + header_idx + 2
-
     records: list[Tuple[int, dict]] = []   # (csv_zeile, record)
     fehlerhaft = 0
     fehler_details: list[str] = []
     # Persistierte Detail-Zeilen, vor dem DB-Insert gesammelt:
     protokoll_fehler: list[Tuple[int, str, str]] = []   # (csv_zeile, grund, rohdaten)
 
-    for pandas_idx, row in df.iterrows():
-        rec, grund = _row_to_record(row, konfig)
-        zeile = csv_zeilennr(pandas_idx)
+    ohne_betrag: list[Tuple[int, str]] = []
+    ohne_pack_code: list[Tuple[int, str]] = []
+
+    for index, row in df.iterrows():
+        zeile = int(index)
+        if zeile in zeilenfehler:
+            rec, (grund, rohdaten) = None, zeilenfehler[zeile]
+        else:
+            rec, grund = _row_to_record(row, konfig)
+            rohdaten = _rohdaten(row, spalten)
         if rec is None:
             fehlerhaft += 1
-            rohdaten = _rohdaten(row, spalten)
             protokoll_fehler.append((zeile, grund or "Unbekannter Fehler", rohdaten))
             if len(fehler_details) < _FEHLER_DETAILS_MAX:
                 fehler_details.append(f"Zeile {zeile}: {grund}")
             continue
         records.append((zeile, rec))
+        for feld, spalte, funde in (("gesamt", "Gesamt", ohne_betrag),
+                                    ("pack_code", "PackCode", ohne_pack_code)):
+            roh = _text(row, spalte)
+            if rec[feld] is None and roh.lower() not in _LEERE_WERTE:
+                funde.append((zeile, roh))
+
+    header_warnungen = [
+        *header_warnungen,
+        *_sammelwarnung("Betrag nicht lesbar, Position ohne Umsatz importiert", ohne_betrag),
+        *_sammelwarnung("Pack-Code nicht lesbar, Eierzahl kann falsch sein", ohne_pack_code),
+    ]
 
     # Datumsbereich für die Import-Tabelle
     daten = sorted(r["rechnungsdatum"] for _, r in records)

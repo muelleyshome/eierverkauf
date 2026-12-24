@@ -55,6 +55,31 @@ def _loesche_im_hintergrund(import_id: int) -> None:
 # Upload-Verzeichnis: relativ zum Arbeitsverzeichnis (im Betrieb /opt/eierverkauf/uploads/).
 UPLOAD_DIR = Path("uploads")
 
+# Ein Jahresexport liegt bei wenigen MB; die Grenze schützt Speicher und Platte.
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+
+def _pruefe_upload(file: UploadFile) -> None:
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Keine Datei übermittelt.")
+    if (file.size or 0) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Die Datei ist zu groß (höchstens {MAX_UPLOAD_BYTES // 1024 ** 2} MB).",
+        )
+
+
+def _fehler_antwort(vorgang: str, exc: Exception) -> HTTPException:
+    """ValueError beschreibt ein Problem der Datei → an den Nutzer; Rest → Protokoll."""
+    if isinstance(exc, ValueError):
+        return HTTPException(status_code=400, detail=f"{vorgang} fehlgeschlagen: {exc}")
+    print(f"[import] {vorgang} fehlgeschlagen:", flush=True)
+    traceback.print_exc()
+    return HTTPException(
+        status_code=500,
+        detail=f"{vorgang} fehlgeschlagen. Einzelheiten stehen im Serverprotokoll.",
+    )
+
 
 def _save_upload(file: UploadFile) -> Path:
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -67,14 +92,13 @@ def _save_upload(file: UploadFile) -> Path:
 
 @router.post("/import")
 def upload_import(file: UploadFile = File(...)) -> dict:
-    if not file.filename:
-        raise HTTPException(status_code=400, detail="Keine Datei übermittelt.")
+    _pruefe_upload(file)
     target = _save_upload(file)
     try:
         ergebnis = import_csv(target, file.filename)
         return ergebnis.as_dict()
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Import fehlgeschlagen: {exc}") from exc
+        raise _fehler_antwort("Import", exc) from exc
     finally:
         # CSV nach Verarbeitung löschen (auch bei Fehler).
         target.unlink(missing_ok=True)
@@ -83,8 +107,7 @@ def upload_import(file: UploadFile = File(...)) -> dict:
 @router.post("/import/preview")
 def upload_preview(file: UploadFile = File(...)) -> dict:
     """Liefert die ersten 10 Zeilen einer CSV ohne sie zu importieren."""
-    if not file.filename:
-        raise HTTPException(status_code=400, detail="Keine Datei übermittelt.")
+    _pruefe_upload(file)
     # Temporäre Datei (nicht in uploads/, da nichts persistiert wird).
     with tempfile.NamedTemporaryFile(delete=False, suffix=".csv") as tmp:
         shutil.copyfileobj(file.file, tmp)
@@ -93,7 +116,7 @@ def upload_preview(file: UploadFile = File(...)) -> dict:
         zeilen = vorschau(tmp_path, n=10)
         return {"zeilen": zeilen, "anzahl": len(zeilen)}
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Vorschau fehlgeschlagen: {exc}") from exc
+        raise _fehler_antwort("Vorschau", exc) from exc
     finally:
         tmp_path.unlink(missing_ok=True)
 

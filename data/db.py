@@ -186,6 +186,18 @@ _VKP_COLUMNS = (
 )
 
 
+def _datei_backup(conn: sqlite3.Connection, kennung: str) -> None:
+    """Legt einmalig ``<db>.<kennung>.bak`` an (nur bei echter Datei)."""
+    backup_path = DB_PATH.with_suffix(DB_PATH.suffix + f".{kennung}.bak")
+    if not DB_PATH.exists() or backup_path.exists():
+        return
+    # WAL erst in die Haupt-Datei checkpointen — sonst fehlen der Datei-Kopie
+    # alle noch nicht übernommenen Commits aus der -wal-Datei.
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    shutil.copy2(DB_PATH, backup_path)
+    print(f"[migration] DB-Backup angelegt: {backup_path}")
+
+
 def _migrate_unique_constraint(conn: sqlite3.Connection) -> bool:
     """Erweitert UNIQUE-Klausel auf `verkaufspositionen` um `rechnungsdatum`.
 
@@ -219,14 +231,7 @@ def _migrate_unique_constraint(conn: sqlite3.Connection) -> bool:
 
     # --- Migration durchführen. ---
     # 1) Backup der DB-Datei (nur wenn echte Datei, nicht Memory-DB).
-    if DB_PATH.exists():
-        backup_path = DB_PATH.with_suffix(DB_PATH.suffix + ".pre-v1.0.4.bak")
-        if not backup_path.exists():
-            # Verbindung kurz schließen für sauberen File-Snapshot ist nicht nötig
-            # — copy2 funktioniert auch bei offener Connection (SQLite-Locking
-            # erlaubt parallele Reads des Files auf POSIX und Windows).
-            shutil.copy2(DB_PATH, backup_path)
-            print(f"[migration] DB-Backup angelegt: {backup_path}")
+    _datei_backup(conn, "pre-v1.0.4")
 
     # 2) FOREIGN_KEYS temporär aus (sonst löscht das DROP zugehörige imports).
     conn.execute("PRAGMA foreign_keys = OFF")
@@ -317,15 +322,7 @@ def _migrate_key_lauf(conn: sqlite3.Connection) -> bool:
         return False
 
     # 1) Backup der DB-Datei (nur wenn echte Datei, nicht Memory-DB).
-    if DB_PATH.exists():
-        backup_path = DB_PATH.with_suffix(DB_PATH.suffix + ".pre-v1.13.0.bak")
-        if not backup_path.exists():
-            # WAL erst in die Haupt-Datei checkpointen — sonst fehlen der
-            # Datei-Kopie alle noch nicht übernommenen Commits aus der
-            # -wal-Datei und das Backup wäre unvollständig.
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            shutil.copy2(DB_PATH, backup_path)
-            print(f"[migration] DB-Backup angelegt: {backup_path}")
+    _datei_backup(conn, "pre-v1.13.0")
 
     # 2) FOREIGN_KEYS temporär aus (sonst löscht das DROP zugehörige imports).
     conn.execute("PRAGMA foreign_keys = OFF")
@@ -409,11 +406,7 @@ def _repariere_eier_stueck(conn: sqlite3.Connection) -> bool:
         return False
 
     # Datei-Backup vor der Daten-Reparatur (analog zur v1.0.4-Migration).
-    if DB_PATH.exists():
-        backup_path = DB_PATH.with_suffix(DB_PATH.suffix + ".pre-v1.4.1.bak")
-        if not backup_path.exists():
-            shutil.copy2(DB_PATH, backup_path)
-            print(f"[migration] DB-Backup angelegt: {backup_path}")
+    _datei_backup(conn, "pre-v1.4.1")
 
     try:
         conn.execute("BEGIN")
@@ -455,11 +448,7 @@ def _migriere_stk_artikel_codes(conn: sqlite3.Connection) -> bool:
         return False
 
     # Datei-Backup vor der Daten-Migration (analog zu v1.0.4 / v1.4.1).
-    if DB_PATH.exists():
-        backup_path = DB_PATH.with_suffix(DB_PATH.suffix + ".pre-v1.5.0.bak")
-        if not backup_path.exists():
-            shutil.copy2(DB_PATH, backup_path)
-            print(f"[migration] DB-Backup angelegt: {backup_path}")
+    _datei_backup(conn, "pre-v1.5.0")
 
     try:
         conn.execute("BEGIN")
@@ -481,6 +470,73 @@ def _migriere_stk_artikel_codes(conn: sqlite3.Connection) -> bool:
     return True
 
 
+# Text „nan" statt leerem Feld: Spalte → richtiger Leerwert.
+_NAN_LEERWERTE = {"rechnungsnummer": None, "einheit": None, "beschreibung": ""}
+
+# Duplikat-Schlüssel ohne key_lauf, gleiche COALESCE-Normalisierung wie ux_vkp_dedup.
+_DEDUP_SCHLUESSEL_SQL = (
+    "rechnungsdatum, COALESCE(rechnungsnummer, ''), kundennummer, menge, "
+    "COALESCE(einheit, ''), COALESCE(pack_code, -1), COALESCE(beschreibung, '')"
+)
+
+
+def _bereinige_nan_texte(conn: sqlite3.Connection) -> bool:
+    """Ersetzt den Text „nan" durch echte Leerwerte.
+
+    Der Importer hat leere CSV-Felder früher als Text „nan" gespeichert. Diese
+    Felder gehören zum Duplikat-Schlüssel: ohne die Bereinigung würde ein
+    erneuter Import derselben Datei die Positionen verdoppeln. Kundennummer und
+    Kundenname sind Pflichtfelder und bleiben unverändert (nur Hinweis im Log).
+
+    Returns:
+        True wenn Zeilen geändert wurden, sonst False (idempotent).
+    """
+    ohne_kunde = conn.execute(
+        "SELECT COUNT(*) FROM verkaufspositionen WHERE kundennummer = 'nan' OR kundenname = 'nan'"
+    ).fetchone()[0]
+    if ohne_kunde:
+        print(f"[db] HINWEIS: {ohne_kunde} Position(en) ohne Kundennummer oder Kundenname "
+              "im Bestand (als „nan“ gespeichert).", flush=True)
+
+    bedingung = " OR ".join(f"{spalte} = 'nan'" for spalte in _NAN_LEERWERTE)
+    betroffen = conn.execute(
+        f"SELECT COUNT(*) FROM verkaufspositionen WHERE {bedingung}").fetchone()[0]
+    if betroffen == 0:
+        return False
+
+    _datei_backup(conn, "pre-nan-bereinigung")
+    try:
+        conn.execute("BEGIN")
+        conn.execute("DROP INDEX IF EXISTS ux_vkp_dedup")
+        for spalte, leerwert in _NAN_LEERWERTE.items():
+            conn.execute(
+                f"UPDATE verkaufspositionen SET {spalte} = ? WHERE {spalte} = 'nan'", (leerwert,))
+        # Positionen, deren Schlüssel jetzt zusammenfällt, behalten und hinter
+        # der höchsten vorhandenen Lauf-Nummer einreihen.
+        zeilen = conn.execute(
+            f"SELECT id, key_lauf, {_DEDUP_SCHLUESSEL_SQL} FROM verkaufspositionen ORDER BY id"
+        ).fetchall()
+        hoechster: dict[tuple, int] = {}
+        for z in zeilen:
+            schluessel = tuple(z)[2:]
+            hoechster[schluessel] = max(hoechster.get(schluessel, 0), z["key_lauf"])
+        vergeben: set[tuple] = set()
+        for z in zeilen:
+            schluessel = tuple(z)[2:]
+            if (schluessel, z["key_lauf"]) in vergeben:
+                hoechster[schluessel] += 1
+                conn.execute("UPDATE verkaufspositionen SET key_lauf = ? WHERE id = ?",
+                             (hoechster[schluessel], z["id"]))
+            vergeben.add((schluessel, z["key_lauf"]))
+        conn.execute(_UX_VKP_DEDUP_SQL)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    print(f"[migration] {betroffen} Position(en) mit Text „nan“ in leeren Feldern bereinigt.")
+    return True
+
+
 def init_db() -> None:
     """Legt das Schema idempotent an. Wird beim FastAPI-Startup aufgerufen.
 
@@ -492,6 +548,7 @@ def init_db() -> None:
       benötigt die geseedete Konfig-Tabelle, daher nach dem Seed)
     - v1.5.0-Migration (stk-Positionen mit PackCode 110/111 erhalten
       eigene Artikel-Codes „10er/6er Kvp (stk)")
+    - Bereinigung des Textes „nan" in leeren Feldern (früherer Importfehler)
     """
     _ensure_parent()
     conn = get_conn()
@@ -500,6 +557,7 @@ def init_db() -> None:
         conn.commit()
         _migrate_unique_constraint(conn)
         _migrate_key_lauf(conn)
+        _bereinige_nan_texte(conn)
         _seed_eier_konfiguration(conn)
         _repariere_eier_stueck(conn)
         _migriere_stk_artikel_codes(conn)
