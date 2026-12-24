@@ -135,6 +135,18 @@ def test_build_fehler_setzt_code_und_oberflaeche_zurueck(server):
     assert (server / "frontend/dist/index.html").read_text() == "alt"
 
 
+def test_rollback_trotz_geaenderter_zeitstempel(server):
+    # Das echte chown/chmod in rechte_setzen ändert die Zeitstempel aller Dateien.
+    ersatz = """chown() { touch -t 200001010000 "$APP_DIR/VERSION"; }
+    npm() { return 1; }"""
+
+    ergebnis = _lauf(server, "do_update", ersatz)
+
+    assert ergebnis.returncode != 0
+    assert "Rollback unvollständig" not in ergebnis.stdout
+    assert (server / "VERSION").read_text() == "alt\n"
+
+
 def test_import_waehrend_eines_gescheiterten_updates_bleibt_erhalten(server):
     ersatz = """npm() { if [ "$1" = run ]; then
         sqlite3 "$DB_FILE" "INSERT INTO t VALUES (2)"; return 1; fi; }"""

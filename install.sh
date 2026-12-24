@@ -158,7 +158,7 @@ bestand_sichern() {
 # In data/ liegen Programmcode UND Datenbank: *.db* schützt die Datenbank samt
 # Write-Ahead-Log (-wal/-shm) und Migrations-Backups (.bak) vor --delete.
 code_kopieren() {
-    rsync -a --delete \
+    rsync -a --checksum --delete \
         --exclude '.venv' --exclude 'venv' \
         --exclude 'node_modules' --exclude 'frontend/dist' \
         --exclude 'data/*.db*' --exclude 'backups' --exclude 'uploads' \

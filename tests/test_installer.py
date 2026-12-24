@@ -1,4 +1,5 @@
 """Tests für install.sh: „Reparieren (Daten erhalten)“ und Fehlerbehandlung."""
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -49,6 +50,18 @@ def test_reparieren_behaelt_alle_laufzeitdaten(tmp_path, bestand):
     assert (bestand / "data/db.py").read_text() == "neu"
     assert not (bestand / "api/veraltet.py").exists()
     assert not (bestand / "data/veraltet.py").exists()
+
+
+@pytest.mark.skipif(not shutil.which("rsync"), reason="rsync fehlt")
+def test_reparieren_ersetzt_datei_gleicher_groesse_und_zeit(tmp_path, bestand):
+    (bestand / "VERSION").write_text("1")
+    (tmp_path / "quelle/VERSION").write_text("2")
+    for datei in (bestand / "VERSION", tmp_path / "quelle/VERSION"):
+        os.utime(datei, (1_700_000_000, 1_700_000_000))
+
+    _lauf(tmp_path, "code_kopieren")
+
+    assert (bestand / "VERSION").read_text() == "2"
 
 
 def test_vor_reparatur_erst_backup_dann_dienst_stoppen(tmp_path, bestand):

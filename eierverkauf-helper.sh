@@ -350,6 +350,9 @@ update_zuruecksetzen() {  # $1 = alter Commit, $2 = Arbeitsordner; Fehler → Ex
     local alter_stand="$1" arbeit="$2" rc=0
     if [ -n "$alter_stand" ] && [ "$(git -C "$APP_DIR" rev-parse HEAD)" != "$alter_stand" ]; then
         # --keep statt --hard: örtliche Änderungen im App-Ordner nicht verwerfen.
+        # Vorher den Index auffrischen: rechte_setzen hat die Zeitstempel verändert,
+        # git hielte sonst alle Dateien für geändert und verweigerte das Zurücksetzen.
+        git -C "$APP_DIR" update-index -q --refresh || true
         git -C "$APP_DIR" reset --keep "$alter_stand" || rc=1
         timeout 300 "$APP_DIR/venv/bin/pip" install -r "$APP_DIR/requirements.txt" -q || rc=1
         if [ -d "$arbeit/dist" ]; then
