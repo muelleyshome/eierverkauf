@@ -28,8 +28,8 @@ LAUFZEIT_ORDNER=(data uploads logs)
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG_FILE"; }
 
-# Whiptail-Helfer mit Fallback (für Umgebungen ohne whiptail) ----------------
-if command -v whiptail >/dev/null 2>&1; then
+# Whiptail-Helfer mit Fallback (ohne whiptail oder ohne Terminal, z. B. Cron) --
+if command -v whiptail >/dev/null 2>&1 && [ -t 0 ] && [ -t 1 ]; then
     HAS_WT=1
 else
     HAS_WT=0
@@ -40,7 +40,7 @@ msg() {
     if [ "$HAS_WT" = 1 ]; then
         whiptail --title "$title" --msgbox "$text" 12 70
     else
-        echo "=== $title ==="; echo "$text"; echo
+        echo "=== $title ==="; echo -e "$text"; echo
     fi
 }
 
@@ -232,9 +232,15 @@ Letzter Import: $last_import
 Host-Schutz:    $hosts_hinweis"
 }
 
+# Gibt den Pfad des Backups aus. Fehler werden ausdrücklich zurückgegeben:
+# in $(…) gilt `set -e` nicht, ein gescheitertes Backup bliebe sonst unbemerkt.
 do_backup_silent() {
-    local backup_file="$BACKUP_DIR/eierverkauf_$(date +%Y-%m-%d_%H-%M).db"
-    sqlite3 "$DB_FILE" "VACUUM INTO '$backup_file'"
+    local backup_file
+    backup_file="$BACKUP_DIR/eierverkauf_$(date +%Y-%m-%d_%H-%M-%S).db"
+    if ! sqlite3 "$DB_FILE" "VACUUM INTO '$backup_file'"; then
+        log "Backup fehlgeschlagen: $backup_file"
+        return 1
+    fi
     # Nur die letzten 10 Backups behalten
     # shellcheck disable=SC2012
     ls -t "$BACKUP_DIR"/*.db 2>/dev/null | tail -n +11 | xargs -r rm -f
@@ -243,7 +249,10 @@ do_backup_silent() {
 
 do_backup() {
     local backup_file
-    backup_file=$(do_backup_silent)
+    if ! backup_file=$(do_backup_silent); then
+        msg "Backup fehlgeschlagen" "Es wurde KEIN Backup erstellt. Ist genug Speicher frei?"
+        return 1
+    fi
     local size; size=$(du -h "$backup_file" | cut -f1)
     msg "Backup" "Backup erstellt:\n$backup_file\nGröße: $size"
 }
@@ -321,16 +330,75 @@ do_diagnose() {
 }
 
 # Update-Prozedur ------------------------------------------------------------
+ERREICHBAR_VERSUCHE=45  # je 2 s Pause: Migrationen beim Start dürfen dauern
+
+app_antwortet() {  # wartet, bis die App nach dem Neustart Anfragen beantwortet
+    local bind versuch
+    bind=$(sed -n 's/^EIERVERKAUF_BIND=//p' "$UMGEBUNG_DATEI" 2>/dev/null | tail -1) || true
+    case "$bind" in ""|0.0.0.0) bind="127.0.0.1" ;; esac
+    for ((versuch = 0; versuch < ERREICHBAR_VERSUCHE; versuch++)); do
+        curl -fsS -m 5 "http://$bind:8050/api/health" 2>/dev/null && return 0
+        sleep 2
+    done
+    return 1
+}
+
+# Setzt ein gescheitertes Update zurück. Die Datenbank wird nur angefasst, wenn
+# die neue Version schon gestartet war (dann liegt vor-neustart.db vor) — sonst
+# gingen Importe verloren, die während des Updates gemacht wurden.
+update_zuruecksetzen() {  # $1 = alter Commit, $2 = Arbeitsordner; Fehler → Exit 1
+    local alter_stand="$1" arbeit="$2" rc=0
+    if [ -n "$alter_stand" ] && [ "$(git -C "$APP_DIR" rev-parse HEAD)" != "$alter_stand" ]; then
+        # --keep statt --hard: örtliche Änderungen im App-Ordner nicht verwerfen.
+        git -C "$APP_DIR" reset --keep "$alter_stand" || rc=1
+        timeout 300 "$APP_DIR/venv/bin/pip" install -r "$APP_DIR/requirements.txt" -q || rc=1
+        if [ -d "$arbeit/dist" ]; then
+            rm -rf "$APP_DIR/frontend/dist"
+            cp -a "$arbeit/dist" "$APP_DIR/frontend/dist" || rc=1
+        fi
+        rechte_setzen || rc=1
+        helper_installieren || rc=1
+    fi
+    if [ -f "$arbeit/vor-neustart.db" ]; then
+        systemctl stop "$SERVICE" || true
+        # Altes Write-Ahead-Log entfernen, sonst spielt SQLite es in die
+        # wiederhergestellte DB ein (App läuft seit v1.11.2 im WAL-Modus).
+        if cp -f "$arbeit/vor-neustart.db" "$DB_FILE"; then
+            rm -f "$DB_FILE-wal" "$DB_FILE-shm"
+        else
+            rc=1
+        fi
+    fi
+    if [ -f "$arbeit/dienst-gestoppt" ]; then
+        systemctl start "$SERVICE" || rc=1
+    fi
+    return "$rc"
+}
+
+# Nicht mit `||` oder in einem `if` aufrufen: bash schaltet darin `set -e` ab,
+# und Fehler in den Update-Schritten blieben unbemerkt.
 do_update() {
     log "Update gestartet"
-    local backup_file
-    backup_file=$(do_backup_silent)
+    local backup_file alter_stand arbeit
+    if ! backup_file=$(do_backup_silent); then
+        msg "Update abgebrochen" "Das Backup vor dem Update ist fehlgeschlagen. Es wurde nichts verändert.\nIst genug Speicher frei?"
+        exit 1
+    fi
     log "Pre-Update-Backup: $backup_file"
+    alter_stand=$(git -C "$APP_DIR" rev-parse HEAD 2>/dev/null) || alter_stand=""
+    arbeit=$(mktemp -d "$BACKUP_DIR/.update-XXXXXX")
+    if [ -d "$APP_DIR/frontend/dist" ]; then
+        cp -a "$APP_DIR/frontend/dist" "$arbeit/dist"
+    fi
 
     local progress_log="/tmp/eierverkauf-update.log"
     : > "$progress_log"
 
+    # `set +e` außen, damit nach einem Fehler der Rollback läuft; in der
+    # Subshell bricht `set -e` beim ersten gescheiterten Schritt ab.
+    set +e
     (
+        set -e
         # Niemals interaktiv auf Credentials warten — sonst friert die whiptail-Gauge
         # bei 15 % ein, wenn git ohne TTY auf einen Auth-Prompt wartet (z. B. nach
         # einer kurzzeitig privaten Repo-Phase mit gecachten Stale-Credentials).
@@ -375,7 +443,16 @@ do_update() {
         helper_installieren
 
         echo 90; echo "# Dienst neu starten…"
+        # Stand unmittelbar vor dem Start der neuen Version (die ihre
+        # Migrationen beim Start ausführt) — inklusive Importe seit Updatebeginn.
+        touch "$arbeit/dienst-gestoppt"
+        systemctl stop "$SERVICE" >>"$progress_log" 2>&1
+        sqlite3 "$DB_FILE" "VACUUM INTO '$arbeit/vor-neustart.db'" >>"$progress_log" 2>&1
         dienst_neu_starten >>"$progress_log" 2>&1
+        if ! app_antwortet >>"$progress_log" 2>&1; then
+            echo "# App antwortet nach dem Neustart nicht"
+            exit 12
+        fi
 
         echo 100; echo "# Update abgeschlossen"
     ) | (
@@ -386,20 +463,23 @@ do_update() {
         fi
     )
     local rc=${PIPESTATUS[0]}
+    set -e
 
     if [ "$rc" -ne 0 ]; then
         log "Update fehlgeschlagen (Code $rc) — Rollback"
-        systemctl stop "$SERVICE" 2>/dev/null || true
-        cp -f "$backup_file" "$DB_FILE"
-        # Altes Write-Ahead-Log entfernen, sonst spielt SQLite es in die
-        # wiederhergestellte DB ein (App läuft seit v1.11.2 im WAL-Modus).
-        rm -f "$DB_FILE-wal" "$DB_FILE-shm"
-        systemctl start "$SERVICE" 2>/dev/null || true
+        local ergebnis="Die vorherige Version ist wieder aktiv, die Daten sind unverändert."
+        if update_zuruecksetzen "$alter_stand" "$arbeit" >>"$progress_log" 2>&1; then
+            rm -rf "$arbeit"
+        else
+            log "Rollback unvollständig, Arbeitsstand: $arbeit"
+            ergebnis="ACHTUNG: Rollback unvollständig. Bitte 'eierverkauf status' prüfen.\nBackup: $backup_file\nArbeitsstand: $arbeit"
+        fi
         local log_tail
         log_tail=$(tail -15 "$progress_log" 2>/dev/null || echo "(kein Log)")
-        msg "Update fehlgeschlagen" "Code: $rc\nBackup wurde wiederhergestellt.\n\n--- Letzte Log-Zeilen ($progress_log) ---\n$log_tail"
-        return "$rc"
+        msg "Update fehlgeschlagen" "Code: $rc\n$ergebnis\n\n--- Letzte Log-Zeilen ($progress_log) ---\n$log_tail"
+        exit "$rc"
     fi
+    rm -rf "$arbeit"
 
     local new_version; new_version=$(cat "$VERSION_FILE" 2>/dev/null || echo "?")
     local changelog=""
@@ -451,7 +531,11 @@ do_uninstall() {
     yesno "Letzte Warnung" "ALLE Daten gehen verloren. Fortfahren?" || return 0
 
     if yesno "Backup" "Vorher Datenbank-Backup erstellen?"; then
-        local b; b=$(do_backup_silent)
+        local b
+        if ! b=$(do_backup_silent); then
+            msg "Deinstallation abgebrochen" "Das Backup ist fehlgeschlagen. Es wurde nichts entfernt."
+            return 1
+        fi
         echo "Backup gespeichert unter: $b"
         msg "Backup" "Backup gespeichert:\n$b\n\nDieses Backup bleibt erhalten."
         # Backup außerhalb von APP_DIR sichern, da wir gleich rm -rf machen.
@@ -506,7 +590,7 @@ show_menu() {
             4) do_stop ;;
             5) do_start ;;
             6) do_logs ;;
-            7) do_backup ;;
+            7) do_backup || true ;;
             8) do_restore ;;
             9) do_uninstall ; break ;;
             0) break ;;
@@ -534,7 +618,7 @@ main() {
         start)    do_start ;;
         logs)     do_logs ;;
         diagnose) do_diagnose ;;
-        backup)   do_backup ;;
+        backup)   do_backup || exit 1 ;;
         restore)  do_restore ;;
         uninstall) do_uninstall ;;
         "")

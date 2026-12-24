@@ -60,16 +60,19 @@ wmenu() { # title, prompt, options as alternating key/desc
     if have_wt; then
         whiptail --title "$title" --menu "$prompt" 16 70 6 "$@" 3>&1 1>&2 2>&3
     else
-        echo "$title — $prompt"
-        local key="" desc=""
-        local i=1
+        # Anzeige nach stderr: stdout ist der Rückgabewert (Aufruf in $(…)).
+        echo "$title — $prompt" >&2
+        local schluessel=() ans=""
         while [ $# -gt 0 ]; do
-            key="$1"; desc="$2"; shift 2
-            echo "  $i) $desc"
-            i=$((i+1))
+            schluessel+=("$1")
+            echo "  ${#schluessel[@]}) $2" >&2
+            shift 2
         done
-        echo "(Eingabe Zahl, leer = Abbruch):"; read -r ans
-        echo "$ans"
+        echo "(Eingabe Zahl, leer = Abbruch):" >&2
+        read -r ans || true
+        if [[ "$ans" =~ ^[1-9]$ ]] && [ "$ans" -le "${#schluessel[@]}" ]; then
+            echo "${schluessel[$((ans-1))]}"
+        fi
     fi
 }
 
@@ -141,11 +144,37 @@ detect_existing() {
 # ---------------------------------------------------------------------------
 # Installationsschritte mit Fortschrittsanzeige
 # ---------------------------------------------------------------------------
+# Vor einer Reparatur: Datenbank sichern, dann den Dienst stoppen. Ein
+# gescheitertes Backup bricht die Reparatur ab.
+bestand_sichern() {
+    local db="$APP_DIR/data/eierverkauf.db"
+    if [ -f "$db" ]; then
+        mkdir -p "$APP_DIR/backups"
+        sqlite3 "$db" "VACUUM INTO '$APP_DIR/backups/eierverkauf_$(date +%Y-%m-%d_%H-%M-%S).db'"
+    fi
+    systemctl stop "$SERVICE" || true
+}
+
+# In data/ liegen Programmcode UND Datenbank: *.db* schützt die Datenbank samt
+# Write-Ahead-Log (-wal/-shm) und Migrations-Backups (.bak) vor --delete.
+code_kopieren() {
+    rsync -a --delete \
+        --exclude '.venv' --exclude 'venv' \
+        --exclude 'node_modules' --exclude 'frontend/dist' \
+        --exclude 'data/*.db*' --exclude 'backups' --exclude 'uploads' \
+        --exclude '/logs' --exclude '__pycache__' --exclude '.git' \
+        "$SCRIPT_DIR/" "$APP_DIR/"
+}
+
 install_steps() {
     local progress_log="/tmp/eierverkauf-install-progress.log"
     : > "$progress_log"
 
+    # `set +e` außen, damit ein Fehler unten gemeldet wird; in der Subshell
+    # bricht `set -e` beim ersten gescheiterten Schritt ab.
+    set +e
     (
+        set -e
         echo 5;  echo "# Pakete aktualisieren…"
         apt-get update -qq >>"$progress_log" 2>&1
 
@@ -156,9 +185,9 @@ install_steps() {
             libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libfontconfig1 \
             libcairo2 libgdk-pixbuf-2.0-0 >>"$progress_log" 2>&1
 
-        echo 25; echo "# Node.js 20 LTS einrichten…"
-        if ! command -v node >/dev/null 2>&1 || [ "$(node -v | sed 's/v//;s/\..*//')" -lt 20 ]; then
-            curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >>"$progress_log" 2>&1
+        echo 25; echo "# Node.js 24 LTS einrichten…"
+        if ! command -v node >/dev/null 2>&1 || [ "$(node -v | sed 's/v//;s/\..*//')" -lt 22 ]; then
+            curl -fsSL https://deb.nodesource.com/setup_24.x | bash - >>"$progress_log" 2>&1
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs >>"$progress_log" 2>&1
         fi
 
@@ -171,12 +200,10 @@ install_steps() {
         mkdir -p "$APP_DIR"/{data,uploads,backups,logs}
 
         echo 45; echo "# Code kopieren…"
-        rsync -a --delete \
-            --exclude '.venv' --exclude 'venv' \
-            --exclude 'node_modules' --exclude 'frontend/dist' \
-            --exclude 'data/*.db' --exclude 'backups' --exclude 'uploads' \
-            --exclude '__pycache__' --exclude '.git' \
-            "$SCRIPT_DIR/" "$APP_DIR/" >>"$progress_log" 2>&1
+        if [ "$MODE" = "repair" ]; then
+            bestand_sichern >>"$progress_log" 2>&1
+        fi
+        code_kopieren >>"$progress_log" 2>&1
 
         echo 55; echo "# Python venv + Abhängigkeiten…"
         python3 -m venv "$APP_DIR/venv"
@@ -222,7 +249,11 @@ install_steps() {
         fi
     )
     local rc=${PIPESTATUS[0]}
+    set -e
     if [ "$rc" -ne 0 ]; then
+        if [ "$MODE" = "repair" ]; then
+            systemctl start "$SERVICE" || true
+        fi
         werror "Installation fehlgeschlagen" "Details siehe $progress_log"
         exit "$rc"
     fi
@@ -269,4 +300,7 @@ um das Verwaltungsmenü zu öffnen."
     fi
 }
 
-main "$@"
+# Nur bei direktem Aufruf ausführen, nicht beim Sourcen (Tests).
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    main "$@"
+fi

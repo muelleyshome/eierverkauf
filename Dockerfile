@@ -1,12 +1,12 @@
 # ===========================================================================
 # Eierverkauf-App — Docker-Image (für Tests vor Debian-Deployment)
 #
-# Stage 1: Frontend mit Node 20 bauen
-# Stage 2: Debian Trixie Runtime mit Python 3.12 + WeasyPrint-Deps + dist/
+# Stage 1: Frontend mit Node 24 bauen
+# Stage 2: Debian Trixie Runtime mit Python 3.13 + WeasyPrint-Deps + dist/
 # ===========================================================================
 
 # --- Stage 1: Frontend-Build -----------------------------------------------
-FROM node:20-bookworm AS frontend
+FROM node:24-bookworm AS frontend
 WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json* ./frontend/
 RUN cd frontend && npm install --no-audit --no-fund
