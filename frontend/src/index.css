@@ -160,6 +160,11 @@
   .delta-down {
     @apply bg-negative/10 text-negative;
   }
+  /* Navigation auf Anthrazit: helles Grün, damit der Fokus-Ring sichtbar bleibt. */
+  .chrome-flaeche {
+    --brand-strong: 197 224 122;
+    @apply bg-chrome;
+  }
   /* Dunkle Anthrazit-Fläche (Hero-KPI) — Tokens lokal auf Dunkel-Werte setzen,
      damit text-ink, delta-up/-down usw. darin lesbar bleiben (hell wie dunkel). */
   .flaeche-dunkel {

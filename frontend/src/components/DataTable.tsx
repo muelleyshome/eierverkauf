@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { ReactNode, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   ColumnDef,
   flexRender,
@@ -20,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { LeerHinweis } from "@/components/EmptyState";
 import { cn } from "@/lib/utils";
 
 /**
@@ -36,6 +38,59 @@ export interface MobileColumnMeta {
    *  - "hidden": auf Mobile ausblenden
    */
   mobilePriority?: "primary" | "secondary" | "hidden";
+  /**
+   * Diese Spalte trägt in der Tabelle den Link/Knopf der Zeile (Tastatur,
+   * Screenreader). Ohne Angabe: die erste „primary"-Spalte.
+   */
+  zeilenAktion?: boolean;
+}
+
+const SORTIERUNG_ARIA = { asc: "ascending", desc: "descending" } as const;
+
+function spaltenMeta<TData>(spalte: ColumnDef<TData, unknown>): MobileColumnMeta {
+  return (spalte.meta as MobileColumnMeta | undefined) ?? {};
+}
+
+/** Zahlenspalten tragen immer `sortingFn: "basic"` (siehe CLAUDE.md) und stehen rechtsbündig. */
+function istZahlenspalte<TData>(spalte: ColumnDef<TData, unknown>): boolean {
+  return spalte.sortingFn === "basic";
+}
+
+/** Inhalt der Aktionsspalte als echter Link bzw. Knopf, damit die Zeile per Tastatur erreichbar ist. */
+function ZeilenAktion({ ziel, onClick, children }: { ziel?: string; onClick?: () => void; children: ReactNode }) {
+  const klassen = "rounded text-left underline-offset-4 hover:underline";
+  if (ziel) {
+    // stopPropagation: sonst navigiert zusätzlich der Klick auf die Zeile.
+    return (
+      <Link to={ziel} onClick={(e) => e.stopPropagation()} className={klassen}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.();
+      }}
+      className={klassen}
+    >
+      {children}
+    </button>
+  );
+}
+
+const KARTE = "block w-full space-y-3 rounded-xl border border-rule bg-surface p-4 text-left transition";
+const KARTE_AKTIV = "cursor-pointer hover:border-brand-strong hover:bg-brand/[0.03] active:scale-[0.99]";
+
+/** Mobile Karte einer Zeile: Link, Knopf oder reine Anzeige. */
+function ZeilenKarte({ ziel, onClick, children }: { ziel?: string; onClick?: () => void; children: ReactNode }) {
+  if (ziel) return <Link to={ziel} className={cn(KARTE, KARTE_AKTIV)}>{children}</Link>;
+  if (onClick) {
+    return <button type="button" onClick={onClick} className={cn(KARTE, KARTE_AKTIV)}>{children}</button>;
+  }
+  return <div className={KARTE}>{children}</div>;
 }
 
 interface DataTableProps<TData> {
@@ -43,6 +98,9 @@ interface DataTableProps<TData> {
   data: TData[];
   filterPlatzhalter?: string;
   filterColumnId?: string;
+  /** Zeile führt zu dieser Adresse (echter Link, auch „in neuem Tab öffnen"). */
+  zeilenZiel?: (row: TData) => string;
+  /** Zeile löst eine Aktion aus (z. B. Dialog); nicht zusammen mit `zeilenZiel`. */
   onRowClick?: (row: TData) => void;
   initialSorting?: SortingState;
   pageSize?: number;
@@ -53,6 +111,7 @@ export function DataTable<TData>({
   data,
   filterPlatzhalter,
   filterColumnId,
+  zeilenZiel,
   onRowClick,
   initialSorting,
   pageSize = 20,
@@ -73,6 +132,16 @@ export function DataTable<TData>({
     initialState: { pagination: { pageSize } },
   });
 
+  const navigate = useNavigate();
+  const zeileKlick = zeilenZiel ? (zeile: TData) => navigate(zeilenZiel(zeile)) : onRowClick;
+  // Über die Tabelle suchen: TanStack kopiert die ColumnDefs, ein Objektvergleich träfe nie.
+  const spalten = table.getAllLeafColumns();
+  const aktionsSpalteId = (
+    spalten.find((c) => spaltenMeta(c.columnDef).zeilenAktion) ??
+    spalten.find((c) => spaltenMeta(c.columnDef).mobilePriority === "primary")
+  )?.id;
+  const leerText = globalFilter ? `Keine Treffer für „${globalFilter}“.` : "Keine Daten im gewählten Zeitraum.";
+
   return (
     <div className="space-y-4">
       {filterPlatzhalter && (
@@ -80,6 +149,7 @@ export function DataTable<TData>({
           <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <Input
             placeholder={filterPlatzhalter}
+            aria-label={filterPlatzhalter.replace("…", "")}
             value={
               filterColumnId
                 ? ((table.getColumn(filterColumnId)?.getFilterValue() as string) ?? "")
@@ -106,20 +176,21 @@ export function DataTable<TData>({
                 {hg.headers.map((header) => {
                   const sortDir = header.column.getIsSorted();
                   const sortable = header.column.getCanSort();
+                  const inhalt = flexRender(header.column.columnDef.header, header.getContext());
+                  const istZahl = istZahlenspalte(header.column.columnDef);
                   return (
                     <TableHead
                       key={header.id}
-                      className="tabular-nums text-xs text-muted-foreground bg-background/40"
+                      aria-sort={sortable ? (sortDir ? SORTIERUNG_ARIA[sortDir] : "none") : undefined}
+                      className={cn("bg-background/40 text-xs tabular-nums text-muted-foreground", istZahl && "text-right")}
                     >
-                      {header.isPlaceholder ? null : (
+                      {header.isPlaceholder ? null : !sortable ? inhalt : (
                         <button
                           type="button"
-                          onClick={
-                            sortable ? header.column.getToggleSortingHandler() : undefined
-                          }
-                          className={`flex items-center gap-1 ${sortable ? "cursor-pointer select-none hover:text-ink transition" : ""}`}
+                          onClick={header.column.getToggleSortingHandler()}
+                          className="inline-flex select-none items-center gap-1 transition hover:text-ink"
                         >
-                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          {inhalt}
                           {sortDir === "asc" && <ArrowUp className="h-3 w-3 text-brand-strong" />}
                           {sortDir === "desc" && <ArrowDown className="h-3 w-3 text-brand-strong" />}
                         </button>
@@ -134,21 +205,33 @@ export function DataTable<TData>({
             {table.getRowModel().rows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-24 text-center text-muted-foreground">
-                  Keine Daten.
+                  {leerText}
                 </TableCell>
               </TableRow>
             ) : (
               table.getRowModel().rows.map((row) => (
                 <TableRow
                   key={row.id}
-                  onClick={onRowClick ? () => onRowClick(row.original) : undefined}
-                  className={`border-rule ${onRowClick ? "cursor-pointer hover:bg-brand/10 transition" : ""}`}
+                  onClick={zeileKlick ? () => zeileKlick(row.original) : undefined}
+                  className={cn("border-rule", zeileKlick && "cursor-pointer transition hover:bg-brand/10")}
                 >
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id} className="text-sm">
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </TableCell>
-                  ))}
+                  {row.getVisibleCells().map((cell) => {
+                    const inhalt = flexRender(cell.column.columnDef.cell, cell.getContext());
+                    return (
+                      <TableCell
+                        key={cell.id}
+                        className={cn("text-sm", istZahlenspalte(cell.column.columnDef) && "text-right tabular-nums")}
+                      >
+                        {zeileKlick && cell.column.id === aktionsSpalteId ? (
+                          <ZeilenAktion ziel={zeilenZiel?.(row.original)} onClick={() => zeileKlick(row.original)}>
+                            {inhalt}
+                          </ZeilenAktion>
+                        ) : (
+                          inhalt
+                        )}
+                      </TableCell>
+                    );
+                  })}
                 </TableRow>
               ))
             )}
@@ -159,15 +242,15 @@ export function DataTable<TData>({
       {/* Mobile: Card-Liste unter md */}
       <div className="md:hidden space-y-2">
         {table.getRowModel().rows.length === 0 ? (
-          <div className="rounded-lg border border-rule bg-surface p-8 text-center text-sm text-muted-foreground">
-            Keine Daten.
+          <div className="rounded-lg border border-rule bg-surface">
+            <LeerHinweis>{leerText}</LeerHinweis>
           </div>
         ) : (
           table.getRowModel().rows.map((row) => {
             const visibleCells = row.getVisibleCells();
             // Heuristik: ohne meta-Hint => Spalte 0 = Title, Spalte 1 = Value, Rest = secondary.
             const cellsMeta = visibleCells.map((cell, idx) => {
-              const meta = (cell.column.columnDef.meta as MobileColumnMeta | undefined) ?? {};
+              const meta = spaltenMeta(cell.column.columnDef);
               let prio = meta.mobilePriority;
               if (!prio) {
                 if (idx === 0) prio = "primary";
@@ -179,17 +262,10 @@ export function DataTable<TData>({
             const primaries = cellsMeta.filter((c) => c.prio === "primary");
             const secondaries = cellsMeta.filter((c) => c.prio === "secondary");
             return (
-              <button
+              <ZeilenKarte
                 key={row.id}
-                type="button"
+                ziel={zeilenZiel?.(row.original)}
                 onClick={onRowClick ? () => onRowClick(row.original) : undefined}
-                disabled={!onRowClick}
-                className={cn(
-                  "w-full text-left rounded-xl border border-rule bg-surface p-4 space-y-3 transition",
-                  onRowClick
-                    ? "hover:border-brand-strong hover:bg-brand/[0.03] active:scale-[0.99] cursor-pointer"
-                    : "cursor-default",
-                )}
               >
                 {primaries.length > 0 && (
                   <div className="flex items-start justify-between gap-3">
@@ -223,7 +299,7 @@ export function DataTable<TData>({
                     })}
                   </dl>
                 )}
-              </button>
+              </ZeilenKarte>
             );
           })
         )}

@@ -14,7 +14,7 @@ import { KPICard } from "@/components/KPICard";
 import { PageHeader, Panel } from "@/components/PageHeader";
 import { LadeFehler } from "@/components/Geladen";
 import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyState } from "@/components/EmptyState";
+import { EmptyState, LeerHinweis } from "@/components/EmptyState";
 import { Hen } from "@/components/illustrations/Hen";
 import { useLaden } from "@/hooks/useLaden";
 import { useZeitraum } from "@/context/ZeitraumContext";
@@ -41,6 +41,7 @@ import { cn } from "@/lib/utils";
 
 const ANZAHL_LETZTE_IMPORTS = 4;
 const MIN_BALKEN_PROZENT = 2;
+const KEINE_VERKAEUFE = "Keine Verkäufe im gewählten Zeitraum.";
 
 // ---------------------------------------------------------------------------
 // Hilfsfunktionen
@@ -129,6 +130,7 @@ function VerlaufChart({ verlauf }: { verlauf: ZeitraumVerlauf }) {
     aktuell: p.eier,
     vorjahr: p.vorjahr_eier,
   }));
+  if (daten.every((p) => !p.aktuell && !p.vorjahr)) return <LeerHinweis>{KEINE_VERKAEUFE}</LeerHinweis>;
   return (
     <div className="h-[240px] sm:h-[320px]">
       <ResponsiveContainer width="100%" height="100%">
@@ -203,6 +205,7 @@ interface RanglistenEintrag {
 /** Kurze Rangliste mit Balken — Top-5 Kunden bzw. Artikel. */
 function Rangliste({ eintraege, balkenKlasse }: { eintraege: RanglistenEintrag[]; balkenKlasse: string }) {
   const navigate = useNavigate();
+  if (eintraege.length === 0) return <LeerHinweis>{KEINE_VERKAEUFE}</LeerHinweis>;
   const maximum = Math.max(1, ...eintraege.map((e) => e.wert));
   return (
     <ol className="space-y-4">

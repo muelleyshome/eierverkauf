@@ -1,5 +1,4 @@
 import { useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
 import { ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/DataTable";
 import { PageHeader, Panel } from "@/components/PageHeader";
@@ -14,7 +13,6 @@ import { formatCentJeEi, formatDatum, formatEuro, formatZahl } from "@/lib/forma
 export default function Kunden() {
   const { von, bis } = useZeitraum();
   const { kunden } = useKundenFilter();
-  const navigate = useNavigate();
   const liste = useLaden(
     useCallback(() => getKunden({ von, bis, kunden }), [von, bis, kunden]),
   );
@@ -110,7 +108,7 @@ export default function Kunden() {
               data={daten}
               filterPlatzhalter="Nach Name filtern…"
               initialSorting={[{ id: "eier", desc: true }]}
-              onRowClick={(z) => navigate(`/kunden/${encodeURIComponent(z.kundennummer)}`)}
+              zeilenZiel={(z) => `/kunden/${encodeURIComponent(z.kundennummer)}`}
             />
           )}
         </Geladen>

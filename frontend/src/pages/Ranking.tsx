@@ -12,13 +12,19 @@ import { useLaden } from "@/hooks/useLaden";
 import { useZeitraum } from "@/context/ZeitraumContext";
 import { getRanking, RankingZeile } from "@/api/client";
 import { formatCentJeEi, formatEuro, formatZahl, kuerzeText } from "@/lib/formatierung";
-import { cn } from "@/lib/utils";
+import { Umschalter } from "@/components/Umschalter";
+import { LeerHinweis } from "@/components/EmptyState";
 import { useChartFarben } from "@/lib/chart-farben";
 import { useIstMobil } from "@/hooks/useIstMobil";
 
 type SortMode = "menge" | "umsatz";
 
 const TOP_ANZAHL = 10;
+
+const SORTIERUNGEN = [
+  { wert: "menge", label: "Nach Menge" },
+  { wert: "umsatz", label: "Nach Umsatz" },
+] as const;
 
 export default function Ranking() {
   const { farben, tooltip, achse, raster } = useChartFarben();
@@ -89,27 +95,13 @@ export default function Ranking() {
         title={sort === "menge" ? "Top-Kunden nach Eiern" : "Top-Kunden nach Umsatz"}
         subtitle="Die zehn größten Abnehmer im gewählten Zeitraum."
         actions={
-          <div className="inline-flex rounded-full border border-rule bg-surface p-1">
-            {(["menge", "umsatz"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setSort(m)}
-                className={cn(
-                  "min-h-[40px] px-4 py-2 text-xs tabular-nums rounded-full transition active:scale-95",
-                  sort === m ? "bg-brand text-brand-foreground" : "text-muted-foreground hover:text-ink",
-                )}
-              >
-                {m === "menge" ? "Nach Menge" : "Nach Umsatz"}
-              </button>
-            ))}
-          </div>
+          <Umschalter optionen={SORTIERUNGEN} wert={sort} onChange={setSort} beschriftung="Rangliste sortieren" className="bg-surface" />
         }
       />
 
       <Panel title="Top 10">
         <Geladen laden={liste} platzhalter={<Skeleton className="h-[360px] sm:h-[450px]" />}>
-          {(daten) => (
+          {(daten) => daten.length === 0 ? <LeerHinweis>Keine Verkäufe im gewählten Zeitraum.</LeerHinweis> : (
             <ResponsiveContainer width="100%" height={istMobil ? 360 : 450}>
               <BarChart data={daten.slice(0, TOP_ANZAHL)} layout="vertical" margin={{ top: 4, right: 12, left: 0, bottom: 4 }}>
                 <CartesianGrid {...raster} horizontal={false} />
@@ -138,7 +130,7 @@ export default function Ranking() {
               columns={columns}
               data={daten}
               filterPlatzhalter="Kunde filtern…"
-              onRowClick={(z) => navigate(`/kunden/${encodeURIComponent(z.kundennummer)}`)}
+              zeilenZiel={(z) => `/kunden/${encodeURIComponent(z.kundennummer)}`}
             />
           )}
         </Geladen>

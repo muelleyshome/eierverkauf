@@ -3,6 +3,7 @@ import { Toaster } from "sonner";
 import { Layout } from "@/components/Layout";
 import { ZeitraumProvider } from "@/context/ZeitraumContext";
 import { KundenFilterProvider } from "@/context/KundenFilterContext";
+import { NichtGefunden } from "@/components/NichtGefunden";
 import Dashboard from "@/pages/Dashboard";
 import Import from "@/pages/Import";
 import ImportDetail from "@/pages/ImportDetail";
@@ -35,6 +36,7 @@ export default function App() {
             <Route path="zeitraumvergleich" element={<Zeitraumvergleich />} />
             <Route path="jahresvergleich" element={<Jahresvergleich />} />
             <Route path="konfiguration" element={<Konfiguration />} />
+            <Route path="*" element={<NichtGefunden />} />
           </Route>
         </Routes>
       </BrowserRouter>

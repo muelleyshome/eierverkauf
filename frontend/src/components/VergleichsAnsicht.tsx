@@ -7,7 +7,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { FileSpreadsheet, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { TABELLE_STICKY_ERSTE_SPALTE } from "@/lib/tabelle";
+import { TABELLE_STICKY_ERSTE_SPALTE, ZAHL } from "@/lib/tabelle";
 import { formatCentJeEi, formatZahl } from "@/lib/formatierung";
 import { useChartFarben } from "@/lib/chart-farben";
 import { useIstMobil } from "@/hooks/useIstMobil";
@@ -76,8 +76,8 @@ export function VergleichsDiagramm({
           tick={achse}
           axisLine={false}
           tickLine={false}
-          interval="preserveStartEnd"
-          minTickGap={16}
+          interval="preserveEnd"
+          minTickGap={8}
         />
         <YAxis tickFormatter={(v: number) => formatZahl(v)} tick={achse} axisLine={false} tickLine={false} />
         <Tooltip
@@ -95,7 +95,6 @@ export function VergleichsDiagramm({
 }
 
 const KOPF = "text-xs text-muted-foreground";
-const ZAHL = "whitespace-nowrap tabular-nums text-right";
 
 function deltaKlasse(differenz: number): string {
   if (differenz > 0) return "text-positive";

@@ -12,6 +12,7 @@ import {
   putArtikelEierKonfig,
 } from "@/api/client";
 import { useLaden } from "@/hooks/useLaden";
+import { artikelLabel } from "@/lib/artikel";
 import { fehlerText } from "@/lib/fehler";
 import { leseFaktor, MAX_FAKTOR } from "@/lib/faktor";
 import { formatZahl } from "@/lib/formatierung";
@@ -62,7 +63,7 @@ function FaktorenFormular({ start }: { start: ArtikelEierKonfig[] }) {
     for (const eintrag of daten) {
       const faktor = leseFaktor(werte[eintrag.artikel_code] ?? "");
       if (faktor === undefined) {
-        toast.error(`Ungültiger Wert für „${eintrag.artikel_code}"`, {
+        toast.error(`Ungültiger Wert für „${artikelLabel(eintrag.artikel_code)}“`, {
           description: `Bitte eine ganze Zahl von 0 bis ${formatZahl(MAX_FAKTOR)} eingeben oder leer lassen.`,
         });
         return;
@@ -92,11 +93,11 @@ function FaktorenFormular({ start }: { start: ArtikelEierKonfig[] }) {
           return (
             <div
               key={eintrag.artikel_code}
-              className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 rounded-lg border border-rule bg-white/40 px-4 py-3"
+              className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 rounded-lg border border-rule bg-background/40 px-4 py-3"
             >
               <div className="flex-1 min-w-0">
                 <div className="text-base text-ink truncate">
-                  {eintrag.artikel_code}
+                  {artikelLabel(eintrag.artikel_code)}
                 </div>
                 {meta.hinweis && (
                   <div className="text-xs text-muted-foreground mt-0.5">
@@ -113,7 +114,7 @@ function FaktorenFormular({ start }: { start: ArtikelEierKonfig[] }) {
                   onChange={(e) => setWert(eintrag.artikel_code, e.target.value)}
                   placeholder="—"
                   className="h-11 w-24 tabular-nums text-right"
-                  aria-label={`Faktor für ${eintrag.artikel_code}`}
+                  aria-label={`Faktor für ${artikelLabel(eintrag.artikel_code)}`}
                 />
                 <span className="text-xs tabular-nums text-muted-foreground whitespace-nowrap">
                   {meta.einheit_text}

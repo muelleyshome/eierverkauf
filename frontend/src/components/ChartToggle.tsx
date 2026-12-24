@@ -1,5 +1,5 @@
 import { useState, ReactNode } from "react";
-import { cn } from "@/lib/utils";
+import { Umschalter } from "@/components/Umschalter";
 
 export type ChartModus = "bar" | "line";
 
@@ -9,28 +9,17 @@ interface ChartToggleProps {
   initial?: ChartModus;
 }
 
-/** Segmented-Control im Editorial-Stil — ersetzt das alte Tabs-Toggle. */
+const MODI = [
+  { wert: "bar", label: "Balken" },
+  { wert: "line", label: "Linie" },
+] as const;
+
+/** Diagramm mit Umschalter Balken/Linie. */
 export function ChartToggle({ render, initial = "bar" }: ChartToggleProps) {
   const [modus, setModus] = useState<ChartModus>(initial);
   return (
     <div className="space-y-4">
-      <div className="inline-flex rounded-full border border-rule bg-background p-1">
-        {(["bar", "line"] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            onClick={() => setModus(m)}
-            className={cn(
-              "px-4 py-1.5 text-xs tabular-nums rounded-full transition",
-              modus === m
-                ? "bg-brand text-brand-foreground"
-                : "text-muted-foreground hover:text-ink",
-            )}
-          >
-            {m === "bar" ? "Balken" : "Linie"}
-          </button>
-        ))}
-      </div>
+      <Umschalter optionen={MODI} wert={modus} onChange={setModus} beschriftung="Diagrammart" />
       {render(modus)}
     </div>
   );

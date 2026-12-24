@@ -1,5 +1,4 @@
 import { useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
 import { ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/DataTable";
 import { PageHeader, Panel } from "@/components/PageHeader";
@@ -15,7 +14,6 @@ import { formatCentJeEi, formatEuro, formatZahl } from "@/lib/formatierung";
 export default function Artikel() {
   const { von, bis } = useZeitraum();
   const { kunden } = useKundenFilter();
-  const navigate = useNavigate();
   const liste = useLaden(
     useCallback(() => getArtikel({ von, bis, kunden }), [von, bis, kunden]),
   );
@@ -100,7 +98,7 @@ export default function Artikel() {
               data={daten}
               filterPlatzhalter="Artikel filtern…"
               initialSorting={[{ id: "umsatz", desc: true }]}
-              onRowClick={(z) => navigate(`/artikel/${encodeURIComponent(z.artikel_code)}`)}
+              zeilenZiel={(z) => `/artikel/${encodeURIComponent(z.artikel_code)}`}
             />
           )}
         </Geladen>

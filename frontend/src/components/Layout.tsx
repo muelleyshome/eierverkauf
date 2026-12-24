@@ -91,7 +91,7 @@ function ChromeNav({ onNavigate }: { onNavigate?: () => void }) {
 /** Desktop-Sidebar ab lg: Anthrazit wie der Kopf von buchenhof.de. */
 function DesktopSidebar() {
   return (
-    <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col overflow-y-auto bg-chrome lg:flex">
+    <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 flex-col overflow-y-auto chrome-flaeche lg:flex">
       <div className="px-6 pb-8 pt-7">
         <Marke />
       </div>
@@ -108,7 +108,7 @@ function DesktopSidebar() {
 function MobileTopBar({ onMenuOpen }: { onMenuOpen: () => void }) {
   return (
     <header
-      className="sticky top-0 z-30 flex items-center gap-2 bg-chrome px-4 lg:hidden"
+      className="sticky top-0 z-30 flex items-center gap-2 chrome-flaeche px-4 lg:hidden"
       style={{ paddingTop: "var(--safe-top)" }}
     >
       <button
@@ -218,7 +218,7 @@ export function Layout() {
 
       {/* Drawer (md–lg): gleiche Anthrazit-Navigation wie die Sidebar */}
       <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-        <SheetContent side="left" className="w-72 border-none bg-chrome p-0 text-chrome-foreground">
+        <SheetContent side="left" className="w-72 border-none chrome-flaeche p-0 text-chrome-foreground">
           <SheetHeader className="px-6 pb-6 pt-7 text-left">
             <SheetTitle className="sr-only">Navigation</SheetTitle>
             <Marke />

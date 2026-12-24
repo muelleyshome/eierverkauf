@@ -13,7 +13,9 @@ import { Select } from "@/components/ui/select";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { TABELLE_STICKY_ERSTE_SPALTE } from "@/lib/tabelle";
+import { TABELLE_STICKY_ERSTE_SPALTE, ZAHL } from "@/lib/tabelle";
+import { LeerHinweis } from "@/components/EmptyState";
+import { NichtGefunden } from "@/components/NichtGefunden";
 import { ChartToggle } from "@/components/ChartToggle";
 import { PageHeader, Panel } from "@/components/PageHeader";
 import {
@@ -37,6 +39,16 @@ export default function KundenDetail() {
 
   const aktuellesJahr = new Date().getFullYear();
   const jahrOptionen = Array.from({ length: 6 }, (_, i) => aktuellesJahr - i);
+
+  if (stamm.zustand.status === "fehler" && stamm.zustand.nichtGefunden) {
+    return (
+      <NichtGefunden
+        titel="Kunde nicht gefunden"
+        text={`Zur Kundennummer „${nr}“ gibt es keine Verkäufe.`}
+        zurueck={{ to: "/kunden", label: "Zur Kundenliste" }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-8 max-w-[1400px]">
@@ -69,7 +81,7 @@ export default function KundenDetail() {
         <TabsContent value="monatsverlauf" className="space-y-6 mt-6">
           <Panel title="Eier pro Monat">
             <Geladen laden={monate} platzhalter={<Skeleton className="h-[350px]" />}>
-              {(zeilen) => <ChartToggle render={(modus) => (
+              {(zeilen) => zeilen.length === 0 ? <LeerHinweis>Keine Verkäufe im gewählten Zeitraum.</LeerHinweis> : <ChartToggle render={(modus) => (
                 <ResponsiveContainer width="100%" height={350}>
                   {modus === "bar" ? (
                     <BarChart data={mitMonatsLabel(zeilen)} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
@@ -95,27 +107,27 @@ export default function KundenDetail() {
             </Geladen>
           </Panel>
 
-          {monate.zustand.status === "bereit" && (
+          {monate.zustand.status === "bereit" && monate.zustand.daten.length > 0 && (
             <Panel title="Detailwerte">
               <div className="-mx-4 px-4 sm:-mx-6 sm:px-6 overflow-x-auto">
                 <Table className={TABELLE_STICKY_ERSTE_SPALTE}>
                   <TableHeader>
                     <TableRow className="border-rule">
                       <TableHead className="tabular-nums text-xs">Monat</TableHead>
-                      <TableHead className="tabular-nums text-xs">Eier</TableHead>
-                      <TableHead className="tabular-nums text-xs">Umsatz</TableHead>
-                      <TableHead className="tabular-nums text-xs">Umsatz/Ei</TableHead>
-                      <TableHead className="tabular-nums text-xs">Positionen</TableHead>
+                      <TableHead className={`text-xs ${ZAHL}`}>Eier</TableHead>
+                      <TableHead className={`text-xs ${ZAHL}`}>Umsatz</TableHead>
+                      <TableHead className={`text-xs ${ZAHL}`}>Umsatz/Ei</TableHead>
+                      <TableHead className={`text-xs ${ZAHL}`}>Positionen</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {monate.zustand.daten.map((m) => (
                       <TableRow key={m.monat} className="border-rule">
                         <TableCell>{formatMonat(m.monat)}</TableCell>
-                        <TableCell className="tabular-nums">{formatZahl(m.eier)}</TableCell>
-                        <TableCell className="tabular-nums">{formatEuro(m.umsatz)}</TableCell>
-                        <TableCell className="tabular-nums">{formatCentJeEi(m.eier_umsatz, m.eier)}</TableCell>
-                        <TableCell className="tabular-nums text-muted-foreground">{formatZahl(m.positionen ?? 0)}</TableCell>
+                        <TableCell className={ZAHL}>{formatZahl(m.eier)}</TableCell>
+                        <TableCell className={ZAHL}>{formatEuro(m.umsatz)}</TableCell>
+                        <TableCell className={ZAHL}>{formatCentJeEi(m.eier_umsatz, m.eier)}</TableCell>
+                        <TableCell className={`${ZAHL} text-muted-foreground`}>{formatZahl(m.positionen ?? 0)}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -129,7 +141,7 @@ export default function KundenDetail() {
           <Panel
             title={`${jahr} vs. ${jahr - 1}`}
             actions={
-              <Select value={String(jahr)} onChange={(e) => setJahr(Number(e.target.value))} className="w-32 border-rule">
+              <Select value={String(jahr)} onChange={(e) => setJahr(Number(e.target.value))} className="h-11 w-32 border-rule" aria-label="Jahr wählen">
                 {jahrOptionen.map((j) => <option key={j} value={j}>{j}</option>)}
               </Select>
             }
@@ -158,24 +170,24 @@ export default function KundenDetail() {
                   <TableHeader>
                     <TableRow className="border-rule">
                       <TableHead className="tabular-nums text-xs">Monat</TableHead>
-                      <TableHead className="tabular-nums text-xs">Eier {jahr}</TableHead>
-                      <TableHead className="tabular-nums text-xs">Eier {jahr - 1}</TableHead>
-                      <TableHead className="tabular-nums text-xs">Δ</TableHead>
-                      <TableHead className="tabular-nums text-xs">Umsatz {jahr}</TableHead>
-                      <TableHead className="tabular-nums text-xs">Δ €</TableHead>
+                      <TableHead className={`text-xs ${ZAHL}`}>Eier {jahr}</TableHead>
+                      <TableHead className={`text-xs ${ZAHL}`}>Eier {jahr - 1}</TableHead>
+                      <TableHead className={`text-xs ${ZAHL}`}>Δ</TableHead>
+                      <TableHead className={`text-xs ${ZAHL}`}>Umsatz {jahr}</TableHead>
+                      <TableHead className={`text-xs ${ZAHL}`}>Δ €</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {vergleich.zustand.daten.map((v) => (
                       <TableRow key={v.monat} className="border-rule">
                         <TableCell>{monatsKurz(v.monat)}</TableCell>
-                        <TableCell className="tabular-nums">{formatZahl(v.jahr)}</TableCell>
-                        <TableCell className="tabular-nums">{formatZahl(v.vorjahr)}</TableCell>
-                        <TableCell className={`tabular-nums tabular-nums font-medium ${v.differenz > 0 ? "text-positive" : v.differenz < 0 ? "text-negative" : ""}`}>
+                        <TableCell className={ZAHL}>{formatZahl(v.jahr)}</TableCell>
+                        <TableCell className={ZAHL}>{formatZahl(v.vorjahr)}</TableCell>
+                        <TableCell className={`${ZAHL} font-medium ${v.differenz > 0 ? "text-positive" : v.differenz < 0 ? "text-negative" : ""}`}>
                           {v.differenz > 0 ? "+" : ""}{formatZahl(v.differenz)}
                         </TableCell>
-                        <TableCell className="tabular-nums">{formatEuro(v.jahr_umsatz)}</TableCell>
-                        <TableCell className={`tabular-nums tabular-nums font-medium ${v.differenz_umsatz > 0 ? "text-positive" : v.differenz_umsatz < 0 ? "text-negative" : ""}`}>
+                        <TableCell className={ZAHL}>{formatEuro(v.jahr_umsatz)}</TableCell>
+                        <TableCell className={`${ZAHL} font-medium ${v.differenz_umsatz > 0 ? "text-positive" : v.differenz_umsatz < 0 ? "text-negative" : ""}`}>
                           {v.differenz_umsatz > 0 ? "+" : ""}{formatEuro(v.differenz_umsatz)}
                         </TableCell>
                       </TableRow>

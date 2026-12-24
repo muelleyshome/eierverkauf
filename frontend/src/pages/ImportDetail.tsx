@@ -7,10 +7,12 @@ import {
 import { TABELLE_STICKY_ERSTE_SPALTE } from "@/lib/tabelle";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { NichtGefunden } from "@/components/NichtGefunden";
 import { LadeFehler } from "@/components/Geladen";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader, Panel } from "@/components/PageHeader";
 import { useLaden } from "@/hooks/useLaden";
+import { formatDatumsbereich, formatZahl, formatZeitstempel } from "@/lib/formatierung";
 import { getImportDetail } from "@/api/client";
 
 export default function ImportDetail() {
@@ -29,15 +31,15 @@ export default function ImportDetail() {
   }
 
   if (zustand.status === "fehler") {
+    const zurueck = { to: "/import", label: "Zur Importhistorie" };
+    if (zustand.nichtGefunden) {
+      return <NichtGefunden titel="Import nicht gefunden" text="Dieser Import existiert nicht (mehr)." zurueck={zurueck} />;
+    }
     return (
       <div className="space-y-8 max-w-[1400px]">
-        <PageHeader back={{ to: "/import", label: "Zur Importhistorie" }} eyebrow="Import" title={zustand.nichtGefunden ? "Import nicht gefunden" : "Importdetails"} />
+        <PageHeader back={zurueck} eyebrow="Import" title="Importdetails" withZeitraumFilter={false} />
         <Panel>
-          {zustand.nichtGefunden ? (
-            <p className="py-6 text-center text-muted-foreground">Dieser Import existiert nicht (mehr).</p>
-          ) : (
-            <LadeFehler text={zustand.text} onErneut={laden.erneut} />
-          )}
+          <LadeFehler text={zustand.text} onErneut={laden.erneut} />
         </Panel>
       </div>
     );
@@ -52,21 +54,22 @@ export default function ImportDetail() {
       <PageHeader
         back={{ to: "/import", label: "Zur Importhistorie" }}
         eyebrow="Import"
+        withZeitraumFilter={false}
         title={<span className="tabular-nums text-2xl">{detail.dateiname}</span>}
       />
 
       <Panel title="Kennzahlen">
         <dl className="grid grid-cols-1 md:grid-cols-2 gap-y-3 text-sm">
           <dt className="eyebrow self-center">Import-Datum</dt>
-          <dd className="tabular-nums text-xs">{detail.import_datum}</dd>
+          <dd className="tabular-nums text-xs">{formatZeitstempel(detail.import_datum)}</dd>
           <dt className="eyebrow self-center">Datumsbereich</dt>
-          <dd className="tabular-nums text-xs">{detail.datumsbereich ?? "—"}</dd>
+          <dd className="tabular-nums text-xs">{formatDatumsbereich(detail.datumsbereich)}</dd>
           <dt className="eyebrow self-center">Importiert</dt>
-          <dd><Badge variant="success">{detail.zeilen_importiert}</Badge></dd>
+          <dd><Badge variant="success">{formatZahl(detail.zeilen_importiert)}</Badge></dd>
           <dt className="eyebrow self-center">Übersprungen</dt>
-          <dd><Badge variant="warning">{detail.zeilen_uebersprungen}</Badge></dd>
+          <dd><Badge variant="warning">{formatZahl(detail.zeilen_uebersprungen)}</Badge></dd>
           <dt className="eyebrow self-center">Fehlerhaft</dt>
-          <dd><Badge variant="destructive">{detail.zeilen_fehlerhaft}</Badge></dd>
+          <dd><Badge variant="destructive">{formatZahl(detail.zeilen_fehlerhaft)}</Badge></dd>
         </dl>
       </Panel>
 
@@ -83,12 +86,12 @@ export default function ImportDetail() {
       {!keineDetails && (
         <Tabs defaultValue={detail.fehler.length > 0 ? "fehler" : "duplikat"}>
           <TabsList className="bg-surface border border-rule">
-            <TabsTrigger value="fehler">Fehlerhaft ({detail.fehler.length})</TabsTrigger>
-            <TabsTrigger value="duplikat">Übersprungen ({detail.duplikat.length})</TabsTrigger>
+            <TabsTrigger value="fehler">Fehlerhaft ({formatZahl(detail.fehler.length)})</TabsTrigger>
+            <TabsTrigger value="duplikat">Übersprungen ({formatZahl(detail.duplikat.length)})</TabsTrigger>
           </TabsList>
 
           <TabsContent value="fehler" className="mt-6">
-            <ProtokollPanel zeilen={detail.fehler} title="Fehlerhafte Zeilen" leerHinweis="Keine fehlerhaften Zeilen 🎉" />
+            <ProtokollPanel zeilen={detail.fehler} title="Fehlerhafte Zeilen" leerHinweis="Keine fehlerhaften Zeilen." />
           </TabsContent>
           <TabsContent value="duplikat" className="mt-6">
             <ProtokollPanel zeilen={detail.duplikat} title="Übersprungene Zeilen" leerHinweis="Keine Duplikate." />
@@ -100,7 +103,7 @@ export default function ImportDetail() {
         <Panel>
           <p className="text-center text-sm text-muted-foreground py-6">
             <FileSpreadsheet className="mb-1 inline h-4 w-4 text-positive mr-1" />
-            Vollständig fehlerfrei — alle {detail.zeilen_importiert} Zeilen importiert.
+            Vollständig fehlerfrei — alle {formatZahl(detail.zeilen_importiert)} Zeilen importiert.
           </p>
         </Panel>
       )}
@@ -132,7 +135,7 @@ function ProtokollPanel({
           <TableBody>
             {zeilen.map((z) => (
               <TableRow key={z.csv_zeile} className="border-rule">
-                <TableCell className="tabular-nums">{z.csv_zeile}</TableCell>
+                <TableCell className="tabular-nums">{formatZahl(z.csv_zeile)}</TableCell>
                 <TableCell className="text-sm">{z.grund}</TableCell>
                 <TableCell className="tabular-nums text-xs text-muted-foreground">{z.rohdaten}</TableCell>
               </TableRow>

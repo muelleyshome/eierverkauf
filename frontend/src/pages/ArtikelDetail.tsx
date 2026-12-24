@@ -11,14 +11,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { TABELLE_STICKY_ERSTE_SPALTE } from "@/lib/tabelle";
+import { TABELLE_STICKY_ERSTE_SPALTE, ZAHL } from "@/lib/tabelle";
+import { LeerHinweis } from "@/components/EmptyState";
+import { NichtGefunden } from "@/components/NichtGefunden";
 import { ChartToggle } from "@/components/ChartToggle";
 import { PageHeader, Panel } from "@/components/PageHeader";
 import { exportExcelUrl, exportPdfUrl, getArtikelMonate } from "@/api/client";
 import { useLaden } from "@/hooks/useLaden";
 import { useKundenFilter } from "@/context/KundenFilterContext";
 import { useZeitraum } from "@/context/ZeitraumContext";
-import { artikelLabel } from "@/lib/artikel";
+import { artikelLabel, istBekannterArtikel } from "@/lib/artikel";
 import { formatCentJeEi, formatEuro, formatMonat, formatZahl, mitMonatsLabel } from "@/lib/formatierung";
 import { useChartFarben } from "@/lib/chart-farben";
 
@@ -31,6 +33,17 @@ export default function ArtikelDetail() {
   const monate = useLaden(
     useCallback(() => getArtikelMonate(artikel, { von, bis, kunden }), [artikel, von, bis, kunden]),
   );
+
+  // Codes mit Verkäufen immer zeigen, auch wenn die Liste hier einmal nachhinkt.
+  if (!istBekannterArtikel(artikel) && monate.zustand.status === "bereit" && monate.zustand.daten.length === 0) {
+    return (
+      <NichtGefunden
+        titel="Artikel nicht gefunden"
+        text={`Den Artikel „${artikel}“ gibt es nicht.`}
+        zurueck={{ to: "/artikel", label: "Zur Artikelliste" }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-8 max-w-[1400px]">
@@ -57,7 +70,7 @@ export default function ArtikelDetail() {
 
       <Panel title="Monatsverlauf">
         <Geladen laden={monate} platzhalter={<Skeleton className="h-[350px]" />}>
-          {(zeilen) => <ChartToggle render={(modus) => (
+          {(zeilen) => zeilen.length === 0 ? <LeerHinweis>Keine Verkäufe im gewählten Zeitraum.</LeerHinweis> : <ChartToggle render={(modus) => (
             <ResponsiveContainer width="100%" height={350}>
               {modus === "bar" ? (
                 <BarChart data={mitMonatsLabel(zeilen)} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
@@ -83,27 +96,27 @@ export default function ArtikelDetail() {
         </Geladen>
       </Panel>
 
-      {monate.zustand.status === "bereit" && (
+      {monate.zustand.status === "bereit" && monate.zustand.daten.length > 0 && (
         <Panel title="Detailwerte">
           <div className="-mx-4 px-4 sm:-mx-6 sm:px-6 overflow-x-auto">
             <Table className={TABELLE_STICKY_ERSTE_SPALTE}>
               <TableHeader>
                 <TableRow className="border-rule">
                   <TableHead className="tabular-nums text-xs">Monat</TableHead>
-                  <TableHead className="tabular-nums text-xs">Menge</TableHead>
-                  <TableHead className="tabular-nums text-xs">Eier</TableHead>
-                  <TableHead className="tabular-nums text-xs">Umsatz</TableHead>
-                  <TableHead className="tabular-nums text-xs">Umsatz/Ei</TableHead>
+                  <TableHead className={`text-xs ${ZAHL}`}>Menge</TableHead>
+                  <TableHead className={`text-xs ${ZAHL}`}>Eier</TableHead>
+                  <TableHead className={`text-xs ${ZAHL}`}>Umsatz</TableHead>
+                  <TableHead className={`text-xs ${ZAHL}`}>Umsatz/Ei</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {monate.zustand.daten.map((m) => (
                   <TableRow key={m.monat} className="border-rule">
                     <TableCell>{formatMonat(m.monat)}</TableCell>
-                    <TableCell className="tabular-nums">{formatZahl(m.menge ?? 0, 2)}</TableCell>
-                    <TableCell className="tabular-nums">{formatZahl(m.eier)}</TableCell>
-                    <TableCell className="tabular-nums">{formatEuro(m.umsatz)}</TableCell>
-                    <TableCell className="tabular-nums">{formatCentJeEi(m.eier_umsatz, m.eier)}</TableCell>
+                    <TableCell className={ZAHL}>{formatZahl(m.menge ?? 0, 2)}</TableCell>
+                    <TableCell className={ZAHL}>{formatZahl(m.eier)}</TableCell>
+                    <TableCell className={ZAHL}>{formatEuro(m.umsatz)}</TableCell>
+                    <TableCell className={ZAHL}>{formatCentJeEi(m.eier_umsatz, m.eier)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

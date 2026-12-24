@@ -12,8 +12,8 @@ interface EmptyStateProps {
 }
 
 /**
- * Wiederverwendbarer Empty-State im Editorial-Stil — Illustration zentriert
- * mit warmem Yolk-Ton (currentColor), darunter Titel + Beschreibung + Action.
+ * Wiederverwendbarer Leerzustand — Illustration zentriert in Grün
+ * (currentColor), darunter Titel + Beschreibung + Aktion.
  */
 export function EmptyState({
   illustration,
@@ -53,4 +53,9 @@ export function EmptyState({
       {action && <div className="mt-6">{action}</div>}
     </div>
   );
+}
+
+/** Kurzer Leertext innerhalb einer Karte, z. B. „Keine Verkäufe im gewählten Zeitraum." */
+export function LeerHinweis({ children }: { children: ReactNode }) {
+  return <p className="px-4 py-10 text-center text-sm text-muted-foreground">{children}</p>;
 }

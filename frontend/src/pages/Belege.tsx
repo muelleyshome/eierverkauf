@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@/components/DataTable";
 import { PageHeader, Panel } from "@/components/PageHeader";
@@ -29,7 +29,13 @@ import {
   getBelege,
   getBelegPositionen,
 } from "@/api/client";
+import { cn } from "@/lib/utils";
+import { artikelLabel } from "@/lib/artikel";
 import { formatCentJeEi, formatDatum, formatEuro, formatZahl } from "@/lib/formatierung";
+
+/** Am Handy enger, damit alle Zahlenspalten ohne Wischen in den Dialog passen. */
+const TABELLE_KOMPAKT_MOBIL =
+  "max-sm:[&_td]:px-1.5 max-sm:[&_td]:text-xs max-sm:[&_th]:px-1.5 [&_td.text-right]:whitespace-nowrap";
 
 function einheitLabel(einheit: string | null, packCode: number | null): string {
   if (!einheit) return "—";
@@ -48,19 +54,19 @@ function BelegPositionen({ beleg }: { beleg: BelegeZeile }) {
         <div className="text-sm text-muted-foreground py-4">Keine Positionen gefunden.</div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-rule">
-          <Table className={TABELLE_STICKY_ERSTE_SPALTE}>
+          <Table className={cn(TABELLE_STICKY_ERSTE_SPALTE, TABELLE_KOMPAKT_MOBIL)}>
             <TableHeader>
               <TableRow className="border-rule hover:bg-transparent">
                 <TableHead className="tabular-nums text-xs text-muted-foreground">
                   Artikel
                 </TableHead>
-                <TableHead className="tabular-nums text-xs text-muted-foreground">
+                <TableHead className="hidden text-xs text-muted-foreground sm:table-cell">
                   Beschreibung
                 </TableHead>
                 <TableHead className="tabular-nums text-xs text-muted-foreground text-right">
                   Menge
                 </TableHead>
-                <TableHead className="tabular-nums text-xs text-muted-foreground">
+                <TableHead className="hidden text-xs text-muted-foreground sm:table-cell">
                   Einheit
                 </TableHead>
                 <TableHead className="tabular-nums text-xs text-muted-foreground text-right">
@@ -77,14 +83,19 @@ function BelegPositionen({ beleg }: { beleg: BelegeZeile }) {
             <TableBody>
               {zeilen.map((p, idx) => (
                 <TableRow key={idx} className="border-rule">
-                  <TableCell className="text-sm text-ink">{p.artikel_code ?? "—"}</TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
+                  <TableCell className="text-sm text-ink">
+                    {artikelLabel(p.artikel_code)}
+                    <span className="block text-xs text-muted-foreground sm:hidden">
+                      {[p.beschreibung, einheitLabel(p.einheit, p.pack_code)].filter(Boolean).join(" · ")}
+                    </span>
+                  </TableCell>
+                  <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
                     {p.beschreibung ?? "—"}
                   </TableCell>
                   <TableCell className="text-sm tabular-nums text-right">
                     {formatZahl(p.menge, p.menge % 1 === 0 ? 0 : 2)}
                   </TableCell>
-                  <TableCell className="text-xs tabular-nums text-muted-foreground">
+                  <TableCell className="hidden text-xs text-muted-foreground sm:table-cell">
                     {einheitLabel(p.einheit, p.pack_code)}
                   </TableCell>
                   <TableCell className="text-sm tabular-nums text-right">
@@ -113,6 +124,8 @@ export default function Belege() {
     useCallback(() => getBelege({ von, bis, kunden }), [von, bis, kunden]),
   );
   const [ausgewaehlt, setAusgewaehlt] = useState<BelegeZeile | null>(null);
+  // Der Dialog hat keinen Radix-Trigger — Ausgangselement merken, damit der Fokus zurückkehrt.
+  const ausloeser = useRef<Element | null>(null);
 
   const anzahl = liste.zustand.status === "bereit" ? `${formatZahl(liste.zustand.daten.length)} ` : "";
 
@@ -131,9 +144,9 @@ export default function Belege() {
       {
         accessorKey: "rechnungsnummer",
         header: "Beleg-Nr.",
-        meta: { mobilePriority: "secondary", mobileLabel: "Beleg-Nr." },
+        meta: { mobilePriority: "secondary", mobileLabel: "Beleg-Nr.", zeilenAktion: true },
         cell: (i) => (
-          <span className="tabular-nums text-xs text-ink">{i.getValue<string>() ?? "—"}</span>
+          <span className="tabular-nums text-xs text-ink">{i.getValue<string | null>() ?? "ohne Nr."}</span>
         ),
       },
       {
@@ -218,18 +231,28 @@ export default function Belege() {
               data={daten}
               filterPlatzhalter="Nach Beleg-Nr. oder Kunde filtern…"
               initialSorting={[{ id: "eier", desc: true }]}
-              onRowClick={(z) => setAusgewaehlt(z)}
+              onRowClick={(z) => {
+                ausloeser.current = document.activeElement;
+                setAusgewaehlt(z);
+              }}
             />
           )}
         </Geladen>
       </Panel>
 
       <Dialog open={ausgewaehlt !== null} onOpenChange={(o) => !o && setAusgewaehlt(null)}>
-        <DialogContent>
+        {/* Mobil Rand zum Bildschirm; minmax(0,1fr), damit die Tabelle scrollt statt abzuschneiden. */}
+        <DialogContent
+          className="w-[calc(100vw-2rem)] grid-cols-[minmax(0,1fr)] p-4 sm:p-6"
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            if (ausloeser.current instanceof HTMLElement) ausloeser.current.focus();
+          }}
+        >
           <DialogHeader>
             <div className="eyebrow">Beleg-Detail</div>
             <DialogTitle>
-              {ausgewaehlt?.rechnungsnummer ?? "—"}{" "}
+              {ausgewaehlt?.rechnungsnummer ?? "Ohne Belegnummer"}{" "}
               <span className="text-muted-foreground tabular-nums text-base font-normal">
                 · {formatDatum(ausgewaehlt?.rechnungsdatum)}
               </span>

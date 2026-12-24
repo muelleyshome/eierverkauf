@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { TABELLE_STICKY_ERSTE_SPALTE } from "@/lib/tabelle";
+import { TABELLE_STICKY_ERSTE_SPALTE, ZAHL } from "@/lib/tabelle";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader, Panel } from "@/components/PageHeader";
 import { LadeFehler } from "@/components/Geladen";
@@ -19,7 +19,7 @@ import {
   uploadImport, uploadVorschau, VorschauResponse,
 } from "@/api/client";
 import { fehlerText } from "@/lib/fehler";
-import { formatDatum } from "@/lib/formatierung";
+import { formatDateigroesse, formatDatumsbereich, formatZahl, formatZeitstempel } from "@/lib/formatierung";
 
 export default function Import() {
   const [vorschau, setVorschau] = useState<VorschauResponse | null>(null);
@@ -103,11 +103,11 @@ export default function Import() {
       setProtokoll(ergebnis);
       setImportiert(true);
       if (ergebnis.zeilen_importiert === 0) {
-        toast.warning(`Keine Zeile importiert (${ergebnis.zeilen_fehlerhaft} fehlerhaft, ${ergebnis.zeilen_uebersprungen} Duplikate)`);
+        toast.warning(`Keine Zeile importiert (${formatZahl(ergebnis.zeilen_fehlerhaft)} fehlerhaft, ${formatZahl(ergebnis.zeilen_uebersprungen)} Duplikate)`);
       } else {
         toast.success(
-          `Import abgeschlossen: ${ergebnis.zeilen_importiert} Zeilen` +
-            (ergebnis.zeilen_fehlerhaft > 0 ? ` — ${ergebnis.zeilen_fehlerhaft} fehlerhaft` : ""),
+          `Import abgeschlossen: ${formatZahl(ergebnis.zeilen_importiert)} Zeilen` +
+            (ergebnis.zeilen_fehlerhaft > 0 ? ` — ${formatZahl(ergebnis.zeilen_fehlerhaft)} fehlerhaft` : ""),
         );
       }
       await ladeHistorie();
@@ -153,6 +153,7 @@ export default function Import() {
         eyebrow="Import"
         title="Neue CSV einlesen"
         subtitle="Semikolon-getrennt, UTF-8-BOM. Kopfzeile wird automatisch erkannt."
+        withZeitraumFilter={false}
       />
 
       <Panel title="Datei wählen">
@@ -186,7 +187,7 @@ export default function Import() {
               <FileSpreadsheet className="h-4 w-4 text-brand-strong shrink-0" />
               <span className="tabular-nums truncate">{datei.name}</span>
               <Badge variant="outline" className="border-rule tabular-nums text-xs shrink-0">
-                {(datei.size / 1024).toFixed(1)} KB
+                {formatDateigroesse(datei.size)}
               </Badge>
             </div>
             <Button
@@ -232,7 +233,7 @@ export default function Import() {
               <div className="rounded-lg border border-brand-strong/40 bg-brand/20 p-4">
                 <div className="mb-2 flex items-center gap-2 text-sm font-medium text-ink">
                   <Info className="h-4 w-4 text-brand-strong" />
-                  Header-Warnungen
+                  Hinweise zur Datei
                 </div>
                 <ul className="space-y-1 text-xs text-muted-foreground tabular-nums">
                   {protokoll.header_warnungen.map((w, i) => <li key={i}>• {w}</li>)}
@@ -248,13 +249,13 @@ export default function Import() {
                 </Link>
               </dd>
               <dt className="eyebrow self-center">Datumsbereich</dt>
-              <dd className="tabular-nums text-xs">{protokoll.datumsbereich}</dd>
+              <dd className="tabular-nums text-xs">{formatDatumsbereich(protokoll.datumsbereich)}</dd>
               <dt className="eyebrow self-center">Importiert</dt>
-              <dd><Badge variant="success">{protokoll.zeilen_importiert}</Badge></dd>
+              <dd><Badge variant="success">{formatZahl(protokoll.zeilen_importiert)}</Badge></dd>
               <dt className="eyebrow self-center">Übersprungen</dt>
-              <dd><Badge variant="warning">{protokoll.zeilen_uebersprungen}</Badge></dd>
+              <dd><Badge variant="warning">{formatZahl(protokoll.zeilen_uebersprungen)}</Badge></dd>
               <dt className="eyebrow self-center">Fehlerhaft</dt>
-              <dd><Badge variant="destructive">{protokoll.zeilen_fehlerhaft}</Badge></dd>
+              <dd><Badge variant="destructive">{formatZahl(protokoll.zeilen_fehlerhaft)}</Badge></dd>
             </dl>
 
             {protokoll.fehler_details.length > 0 && (
@@ -264,7 +265,7 @@ export default function Import() {
                   Fehlerprotokoll
                   {protokoll.zeilen_fehlerhaft > protokoll.fehler_details.length && (
                     <span className="text-xs font-normal text-muted-foreground">
-                      (erste {protokoll.fehler_details.length} von {protokoll.zeilen_fehlerhaft})
+                      (erste {protokoll.fehler_details.length} von {formatZahl(protokoll.zeilen_fehlerhaft)})
                     </span>
                   )}
                 </div>
@@ -298,26 +299,26 @@ export default function Import() {
                     <TableHead className="tabular-nums text-xs">Datum</TableHead>
                     <TableHead className="tabular-nums text-xs">Datei</TableHead>
                     <TableHead className="tabular-nums text-xs">Zeitraum</TableHead>
-                    <TableHead className="tabular-nums text-xs">Importiert</TableHead>
-                    <TableHead className="tabular-nums text-xs">Übersprungen</TableHead>
-                    <TableHead className="tabular-nums text-xs">Fehlerhaft</TableHead>
+                    <TableHead className={`text-xs ${ZAHL}`}>Importiert</TableHead>
+                    <TableHead className={`text-xs ${ZAHL}`}>Übersprungen</TableHead>
+                    <TableHead className={`text-xs ${ZAHL}`}>Fehlerhaft</TableHead>
                     <TableHead className="w-12" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {historie.map((h) => (
                     <TableRow key={h.id} className="border-rule">
-                      <TableCell className="tabular-nums text-xs">{h.import_datum}</TableCell>
+                      <TableCell className="tabular-nums text-xs">{formatZeitstempel(h.import_datum)}</TableCell>
                       <TableCell>
                         <Link to={`/import/${h.id}`} className="text-brand-strong hover:underline tabular-nums">
                           {h.dateiname}
                         </Link>
                       </TableCell>
-                      <TableCell className="tabular-nums text-xs text-muted-foreground">{h.datumsbereich ?? "—"}</TableCell>
-                      <TableCell className="tabular-nums">{h.zeilen_importiert}</TableCell>
-                      <TableCell className="tabular-nums text-muted-foreground">{h.zeilen_uebersprungen}</TableCell>
-                      <TableCell className={`tabular-nums tabular-nums ${h.zeilen_fehlerhaft > 0 ? "text-negative" : "text-muted-foreground"}`}>
-                        {h.zeilen_fehlerhaft}
+                      <TableCell className="tabular-nums text-xs text-muted-foreground">{formatDatumsbereich(h.datumsbereich)}</TableCell>
+                      <TableCell className={ZAHL}>{formatZahl(h.zeilen_importiert)}</TableCell>
+                      <TableCell className={`${ZAHL} text-muted-foreground`}>{formatZahl(h.zeilen_uebersprungen)}</TableCell>
+                      <TableCell className={`${ZAHL} ${h.zeilen_fehlerhaft > 0 ? "text-negative" : "text-muted-foreground"}`}>
+                        {formatZahl(h.zeilen_fehlerhaft)}
                       </TableCell>
                       <TableCell>
                         <Button
@@ -377,21 +378,21 @@ export default function Import() {
                     </button>
                   </div>
                   <div className="tabular-nums text-[11px] text-muted-foreground">
-                    {formatDatum(h.import_datum.slice(0, 10))} · {h.datumsbereich ?? "—"}
+                    {formatZeitstempel(h.import_datum)} · {formatDatumsbereich(h.datumsbereich)}
                   </div>
                   <dl className="grid grid-cols-3 gap-2 text-center">
                     <div>
                       <dt className="eyebrow">Importiert</dt>
-                      <dd className="tabular-nums text-sm text-ink">{h.zeilen_importiert}</dd>
+                      <dd className="tabular-nums text-sm text-ink">{formatZahl(h.zeilen_importiert)}</dd>
                     </div>
                     <div>
                       <dt className="eyebrow">Übersprungen</dt>
-                      <dd className="tabular-nums text-sm text-muted-foreground">{h.zeilen_uebersprungen}</dd>
+                      <dd className="tabular-nums text-sm text-muted-foreground">{formatZahl(h.zeilen_uebersprungen)}</dd>
                     </div>
                     <div>
                       <dt className="eyebrow">Fehlerhaft</dt>
-                      <dd className={`tabular-nums tabular-nums text-sm ${h.zeilen_fehlerhaft > 0 ? "text-negative" : "text-muted-foreground"}`}>
-                        {h.zeilen_fehlerhaft}
+                      <dd className={`tabular-nums text-sm ${h.zeilen_fehlerhaft > 0 ? "text-negative" : "text-muted-foreground"}`}>
+                        {formatZahl(h.zeilen_fehlerhaft)}
                       </dd>
                     </div>
                   </dl>
