@@ -7,6 +7,8 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-24
+
 ### Hinzugefügt
 - **Kundenfilter auf der Artikel-Detailseite** samt Excel- und PDF-Export. Bisher
   zeigte sie trotz gesetztem Filter alle Kunden.
@@ -981,7 +983,8 @@ hochladen.
   - Dev-Setup-Scripts für Windows (`dev-setup.ps1`, `dev-start.ps1`) und macOS/Linux.
   - Docker Compose für vollständige Integrationstests inkl. PDF-Export.
 
-[Unreleased]: https://github.com/muelley86/eierverkauf/compare/v1.16.5...HEAD
+[Unreleased]: https://github.com/muelley86/eierverkauf/compare/v1.17.0...HEAD
+[1.17.0]: https://github.com/muelley86/eierverkauf/compare/v1.16.5...v1.17.0
 [1.16.5]: https://github.com/muelley86/eierverkauf/compare/v1.16.4...v1.16.5
 [1.16.4]: https://github.com/muelley86/eierverkauf/compare/v1.16.3...v1.16.4
 [1.16.3]: https://github.com/muelley86/eierverkauf/compare/v1.16.2...v1.16.3
