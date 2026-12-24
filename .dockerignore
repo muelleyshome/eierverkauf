@@ -6,8 +6,7 @@ __pycache__
 *.pyc
 node_modules
 frontend/dist
-data/*.db
-data/*.db-*
+data/*.db*
 backups/*
 !backups/.gitkeep
 uploads/*
@@ -23,4 +22,3 @@ docker-compose.yml
 Dockerfile
 .dockerignore
 README.md
-CHANGELOG.md

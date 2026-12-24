@@ -36,6 +36,8 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 - **`eierverkauf update`** nimmt bei Fehlern auch Code, Pakete und Frontend zurück, prüft,
   ob die neue Version antwortet, und bricht bei fehlgeschlagenem Backup ab.
 - **`install.sh` → „Reparieren"** löschte WAL-Datei, Sicherungen und Logs.
+- **Docker-Build** scheiterte, weil `CHANGELOG.md` ausgeschlossen war. Datenbank-Sicherungen
+  gelangen nicht mehr ins Abbild.
 - Konfiguration lehnt unbekannte Artikel und Faktoren außerhalb 0–10.000 ab; „1,5" wurde
   vorher als leer gespeichert.
 
