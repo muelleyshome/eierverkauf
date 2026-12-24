@@ -13,6 +13,7 @@ import matplotlib
 matplotlib.use("Agg")  # headless
 import matplotlib.pyplot as plt  # noqa: E402
 
+from export.darstellung import TYP_TITEL, datum_text, monat_text, zeitraum_text  # noqa: E402
 from utils.formatierung import formatiere_euro, formatiere_zahl, monatsname  # noqa: E402
 
 # Spaltendefinitionen analog Excel-Export (Format-Funktion statt openpyxl-Codes).
@@ -37,7 +38,7 @@ SPALTEN_PDF: dict[str, list[tuple[str, str, str]]] = {
         ("Umsatz", "umsatz", "euro"),
     ],
     "belege": [
-        ("Datum", "rechnungsdatum", "text"),
+        ("Datum", "rechnungsdatum", "datum"),
         ("Beleg-Nr.", "rechnungsnummer", "text"),
         ("Kunde", "kundenname", "text"),
         ("Pos.", "positionen", "int"),
@@ -45,12 +46,12 @@ SPALTEN_PDF: dict[str, list[tuple[str, str, str]]] = {
         ("Umsatz", "umsatz", "euro"),
     ],
     "kunde_monate": [
-        ("Monat", "monat", "text"),
+        ("Monat", "monat", "monat"),
         ("Eier", "eier", "int"),
         ("Umsatz", "umsatz", "euro"),
     ],
     "artikel_monate": [
-        ("Monat", "monat", "text"),
+        ("Monat", "monat", "monat"),
         ("Menge", "menge", "dec"),
         ("Eier", "eier", "int"),
         ("Umsatz", "umsatz", "euro"),
@@ -81,8 +82,10 @@ def _fmt(wert: object, kind: str) -> str:
         return formatiere_zahl(wert, 2)
     if kind == "euro" and isinstance(wert, (int, float)):
         return formatiere_euro(wert)
-    if kind == "monat" and isinstance(wert, (int, float)):
-        return monatsname(int(wert))
+    if kind == "monat":
+        return monat_text(wert)
+    if kind == "datum":
+        return datum_text(str(wert))
     return str(wert)
 
 
@@ -118,7 +121,10 @@ def _logo_data_url() -> str:
     return "data:image/png;base64," + base64.b64encode(roh).decode("ascii")
 
 
-def _chart_png_base64(typ: str, daten: Sequence[dict]) -> Optional[str]:
+KENNZAHL_ACHSE = {"eier": "Eier (Stück)", "umsatz": "Umsatz (€)", "menge": "Menge"}
+
+
+def _chart_png_base64(typ: str, daten: Sequence[dict], kennzahl: str = "eier") -> Optional[str]:
     """Erzeugt einen Übersichts-Chart und kodiert ihn als base64-PNG."""
     if not daten:
         return None
@@ -146,7 +152,7 @@ def _chart_png_base64(typ: str, daten: Sequence[dict]) -> Optional[str]:
         ax.legend()
         ax.set_ylabel("Eier (Stück)")
     elif typ in ("kunde_monate", "artikel_monate"):
-        monate = [_label(d.get("monat", "")) for d in daten]
+        monate = [_label(monat_text(d.get("monat", ""))) for d in daten]
         eier = [d.get("eier", 0) for d in daten]
         ax.bar(monate, eier, color=FARBE_GRUEN, edgecolor=FARBE_GRUEN_KRAEFTIG)
         ax.set_ylabel("Eier (Stück)")
@@ -154,9 +160,12 @@ def _chart_png_base64(typ: str, daten: Sequence[dict]) -> Optional[str]:
     elif typ == "ranking":
         top = list(daten)[:10]
         namen = [_label(d.get("kundenname", "")) for d in top][::-1]
-        eier = [d.get("eier", 0) for d in top][::-1]
-        ax.barh(namen, eier, color=FARBE_GRUEN, edgecolor=FARBE_GRUEN_KRAEFTIG)
-        ax.set_xlabel("Eier (Stück)")
+        werte = [d.get(kennzahl, 0) for d in top][::-1]
+        # Plätze statt Namen als Achse: gleichnamige Kunden fielen sonst zusammen.
+        plaetze = range(len(top))
+        ax.barh(plaetze, werte, color=FARBE_GRUEN, edgecolor=FARBE_GRUEN_KRAEFTIG)
+        ax.set_yticks(list(plaetze), namen)
+        ax.set_xlabel(KENNZAHL_ACHSE[kennzahl])
     else:
         # Generisch: erste numerische Spalte als Säulenchart.
         keys = [k for k in daten[0].keys() if isinstance(daten[0][k], (int, float))]
@@ -166,9 +175,10 @@ def _chart_png_base64(typ: str, daten: Sequence[dict]) -> Optional[str]:
         key = keys[0]
         labels = [_label(d.get("kundenname") or d.get("artikel_code") or "") for d in daten[:10]]
         werte = [d.get(key, 0) for d in daten[:10]]
-        ax.bar(labels, werte, color=FARBE_GRUEN, edgecolor=FARBE_GRUEN_KRAEFTIG)
-        plt.xticks(rotation=45, ha="right")
-        ax.set_ylabel(key)
+        plaetze = range(len(labels))
+        ax.bar(plaetze, werte, color=FARBE_GRUEN, edgecolor=FARBE_GRUEN_KRAEFTIG)
+        ax.set_xticks(list(plaetze), labels, rotation=45, ha="right")
+        ax.set_ylabel(KENNZAHL_ACHSE.get(key, key.capitalize()))
 
     ax.grid(True, axis="y", linestyle="--", alpha=0.3)
     fig.tight_layout()
@@ -240,7 +250,8 @@ def pdf_url_fetcher():
 
 
 def baue_pdf_html(typ: str, von: Optional[str], bis: Optional[str], daten: Sequence[dict],
-                  titel: Optional[str] = None, filter_hinweis: Optional[str] = None) -> str:
+                  titel: Optional[str] = None, filter_hinweis: Optional[str] = None,
+                  zeitraum: Optional[str] = None, kennzahl: str = "eier") -> str:
     """Baut das HTML-Dokument für den PDF-Export; alle Textwerte maskiert."""
     from datetime import datetime
 
@@ -251,16 +262,16 @@ def baue_pdf_html(typ: str, von: Optional[str], bis: Optional[str], daten: Seque
         keys = list(daten[0].keys()) if daten else []
         spalten = [(k.capitalize(), k, "text") for k in keys]
 
-    zeitraum = f"{von or '–'} bis {bis or '–'}" if (von or bis) else "Gesamtzeitraum"
+    zeitraum = zeitraum or zeitraum_text(von, bis)
     if filter_hinweis:
         zeitraum = f"{zeitraum} · {filter_hinweis}"
-    titel_text = titel or f"Auswertung: {typ.capitalize()}"
+    titel_text = f"Auswertung: {titel or TYP_TITEL.get(typ, typ.capitalize())}"
     kopfzeile = "".join(f"<th>{esc(name)}</th>" for name, _, _ in spalten)
     zeilen_html = "".join(
         "<tr>" + "".join(f"<td>{esc(_fmt(eintrag.get(key), kind))}</td>" for _, key, kind in spalten) + "</tr>"
         for eintrag in daten
     )
-    chart_b64 = _chart_png_base64(typ, daten)
+    chart_b64 = _chart_png_base64(typ, daten, kennzahl)
     chart_html = (
         f'<div class="chart"><img src="data:image/png;base64,{chart_b64}" alt="Diagramm"/></div>'
         if chart_b64 else ""
@@ -277,13 +288,18 @@ def baue_pdf_html(typ: str, von: Optional[str], bis: Optional[str], daten: Seque
     )
 
 
-def build_pdf(typ: str, von: Optional[str], bis: Optional[str], daten: Sequence[dict],
-              titel: Optional[str] = None, filter_hinweis: Optional[str] = None) -> bytes:
-    """Erzeugt ein PDF-Dokument aus den Daten."""
+def _pdf_aus_html(html: str) -> bytes:
     from weasyprint import HTML  # lokaler Import → Fehler nur bei tatsächlicher Nutzung
 
-    html = baue_pdf_html(typ, von, bis, daten, titel, filter_hinweis)
     return HTML(string=html, url_fetcher=pdf_url_fetcher()).write_pdf()
+
+
+def build_pdf(typ: str, von: Optional[str], bis: Optional[str], daten: Sequence[dict],
+              titel: Optional[str] = None, filter_hinweis: Optional[str] = None,
+              zeitraum: Optional[str] = None, kennzahl: str = "eier") -> bytes:
+    """Erzeugt ein PDF-Dokument aus den Daten."""
+    return _pdf_aus_html(baue_pdf_html(typ, von, bis, daten, titel, filter_hinweis,
+                                       zeitraum, kennzahl))
 
 
 __all__ = ["build_pdf", "baue_pdf_html", "pdf_url_fetcher", "SPALTEN_PDF"]

@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 
 from api.kundenfilter import kunden_hinweis, kunden_param
 from data import queries, verlauf
+from export.darstellung import TYP_TITEL
 from export.excel_export import build_excel
 from export.pdf_export import build_pdf
 
@@ -22,7 +23,8 @@ ExportTyp = Literal[
 
 # Export-Typen, deren Seiten den Kundenfilter anbieten („ranking" = Export der Übersicht).
 TYPEN_MIT_KUNDENFILTER = frozenset(
-    {"kunden", "artikel", "belege", "jahresvergleich", "zeitraumvergleich", "ranking"}
+    {"kunden", "artikel", "belege", "jahresvergleich", "zeitraumvergleich", "ranking",
+     "artikel_monate"}
 )
 
 
@@ -48,7 +50,7 @@ def _daten_laden(typ: str, von: Optional[str], bis: Optional[str],
     if typ == "artikel_monate":
         if not code:
             raise HTTPException(status_code=400, detail="Parameter 'code' erforderlich.")
-        return queries.artikel_monate(code, von, bis)
+        return queries.artikel_monate(code, von, bis, kunden)
     if typ == "jahresvergleich":
         if not jahr:
             raise HTTPException(status_code=400, detail="Parameter 'jahr' erforderlich.")
@@ -70,6 +72,20 @@ def _zeitraumvergleich(von: Optional[str], bis: Optional[str],
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return verlauf.zeitraumvergleich_zeilen(daten)
+
+
+def _beschriftung(typ: str, kunde_nr: Optional[str], code: Optional[str],
+                  jahr: Optional[int]) -> dict[str, Optional[str]]:
+    """Titel und ggf. Zeitraumtext, damit ein Export für sich allein verständlich ist."""
+    titel = TYP_TITEL[typ]
+    if typ == "kunde_monate" and kunde_nr:
+        kunde = queries.stammdaten_kunde(kunde_nr)
+        titel = f"{titel} {kunde['kundenname']} ({kunde_nr})" if kunde else f"{titel} {kunde_nr}"
+    if typ == "artikel_monate":
+        titel = f"{titel} {code}"
+    if typ == "jahresvergleich" and jahr:
+        return {"titel": f"{titel} {jahr}", "zeitraum": f"{jahr} im Vergleich zu {jahr - 1}"}
+    return {"titel": titel, "zeitraum": None}
 
 
 def _dateiname(typ: str, ext: str, von: Optional[str], bis: Optional[str]) -> str:
@@ -95,7 +111,8 @@ def export_excel(
     v, b = _iso(von), _iso(bis)
     daten = _daten_laden(typ, v, b, kunde_nr, code, jahr, sort, kunden)
     hinweis = kunden_hinweis(kunden) if typ in TYPEN_MIT_KUNDENFILTER else None
-    bytes_ = build_excel(typ, v, b, daten, filter_hinweis=hinweis)
+    bytes_ = build_excel(typ, v, b, daten, filter_hinweis=hinweis,
+                         **_beschriftung(typ, kunde_nr, code, jahr))
     headers = {"Content-Disposition": f'attachment; filename="{_dateiname(typ, "xlsx", v, b)}"'}
     return StreamingResponse(
         BytesIO(bytes_),
@@ -119,7 +136,9 @@ def export_pdf(
     daten = _daten_laden(typ, v, b, kunde_nr, code, jahr, sort, kunden)
     hinweis = kunden_hinweis(kunden) if typ in TYPEN_MIT_KUNDENFILTER else None
     try:
-        bytes_ = build_pdf(typ, v, b, daten, filter_hinweis=hinweis)
+        bytes_ = build_pdf(typ, v, b, daten, filter_hinweis=hinweis,
+                           kennzahl="umsatz" if sort == "umsatz" else "eier",
+                           **_beschriftung(typ, kunde_nr, code, jahr))
     except OSError as exc:
         # WeasyPrint kann auf Systemen ohne GTK-Runtime mit OSError fehlschlagen.
         raise HTTPException(

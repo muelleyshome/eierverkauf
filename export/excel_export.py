@@ -1,12 +1,15 @@
-"""Excel-Export mit openpyxl: Kopfzeile dunkelblau/weiß, deutsche Zahlenformate."""
+"""Excel-Export mit openpyxl: Kopfzeile Anthrazit/weiß, deutsche Zahlenformate."""
 from __future__ import annotations
 
+from datetime import date
 from io import BytesIO
 from typing import Optional, Sequence
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+
+from export.darstellung import TYP_TITEL, monat_text, zeitraum_text
 
 # Stilkonstanten
 # Buchenhof-Palette (www.buchenhof.de), synchron zu frontend/src/index.css
@@ -22,6 +25,8 @@ ALIGN_CENTER = Alignment(horizontal="center", vertical="center")
 ZAHLENFORMAT_INT = "#,##0"
 ZAHLENFORMAT_DECIMAL = "#,##0.00"
 ZAHLENFORMAT_EURO = '#,##0.00 "€"'
+FORMAT_DATUM = "DD.MM.YYYY"   # ISO-Text → echtes Datum (in Excel sortierbar)
+FORMAT_MONAT = "monat"        # 1 bzw. "2026-01" → Monatsname als Text
 
 
 # Spalten-Definitionen pro Export-Typ -----------------------------------------
@@ -33,7 +38,7 @@ SPALTEN_DEFINITIONEN: dict[str, list[tuple[str, str, Optional[str]]]] = {
         ("Eier (Stück)", "eier", ZAHLENFORMAT_INT),
         ("Umsatz", "umsatz", ZAHLENFORMAT_EURO),
         ("Positionen", "positionen", ZAHLENFORMAT_INT),
-        ("Letzter Kauf", "letzter_kauf", None),
+        ("Letzter Kauf", "letzter_kauf", FORMAT_DATUM),
     ],
     "artikel": [
         ("Artikel", "artikel_code", None),
@@ -49,7 +54,7 @@ SPALTEN_DEFINITIONEN: dict[str, list[tuple[str, str, Optional[str]]]] = {
         ("Umsatz", "umsatz", ZAHLENFORMAT_EURO),
     ],
     "belege": [
-        ("Datum", "rechnungsdatum", None),
+        ("Datum", "rechnungsdatum", FORMAT_DATUM),
         ("Beleg-Nr.", "rechnungsnummer", None),
         ("Kundennummer", "kundennummer", None),
         ("Kundenname", "kundenname", None),
@@ -58,19 +63,19 @@ SPALTEN_DEFINITIONEN: dict[str, list[tuple[str, str, Optional[str]]]] = {
         ("Umsatz", "umsatz", ZAHLENFORMAT_EURO),
     ],
     "kunde_monate": [
-        ("Monat", "monat", None),
+        ("Monat", "monat", FORMAT_MONAT),
         ("Eier (Stück)", "eier", ZAHLENFORMAT_INT),
         ("Umsatz", "umsatz", ZAHLENFORMAT_EURO),
         ("Positionen", "positionen", ZAHLENFORMAT_INT),
     ],
     "artikel_monate": [
-        ("Monat", "monat", None),
+        ("Monat", "monat", FORMAT_MONAT),
         ("Menge", "menge", ZAHLENFORMAT_DECIMAL),
         ("Eier (Stück)", "eier", ZAHLENFORMAT_INT),
         ("Umsatz", "umsatz", ZAHLENFORMAT_EURO),
     ],
     "jahresvergleich": [
-        ("Monat", "monat", None),
+        ("Monat", "monat", FORMAT_MONAT),
         ("Eier (Jahr)", "jahr", ZAHLENFORMAT_INT),
         ("Eier (Vorjahr)", "vorjahr", ZAHLENFORMAT_INT),
         ("Differenz", "differenz", ZAHLENFORMAT_INT),
@@ -103,8 +108,22 @@ def _autosize(ws) -> None:
         ws.column_dimensions[get_column_letter(col_idx)].width = min(max(max_len + 2, 12), 40)
 
 
+def _zellwert(wert: object, fmt: Optional[str]) -> object:
+    if wert is None:
+        return None
+    if fmt == FORMAT_MONAT:
+        return monat_text(wert)
+    if fmt == FORMAT_DATUM and isinstance(wert, str):
+        try:
+            return date.fromisoformat(wert)
+        except ValueError:
+            return wert
+    return wert
+
+
 def build_excel(typ: str, von: Optional[str], bis: Optional[str], daten: Sequence[dict],
-                titel: Optional[str] = None, filter_hinweis: Optional[str] = None) -> bytes:
+                titel: Optional[str] = None, filter_hinweis: Optional[str] = None,
+                zeitraum: Optional[str] = None) -> bytes:
     """Erzeugt ein .xlsx mit Titelzeile und formatierter Tabelle."""
     spalten = SPALTEN_DEFINITIONEN.get(typ)
     if spalten is None:
@@ -115,8 +134,8 @@ def build_excel(typ: str, von: Optional[str], bis: Optional[str], daten: Sequenc
     ws.title = "Auswertung"
 
     # Titelzeile -------------------------------------------------------------
-    zeitraum = f"{von or '–'} bis {bis or '–'}" if (von or bis) else "Gesamtzeitraum"
-    titel_text = titel or f"Kerba Bio-Ei GbR — {typ.capitalize()} — Zeitraum: {zeitraum}"
+    titel_text = (f"Kerba Bio-Ei GbR — {titel or TYP_TITEL[typ]} — "
+                  f"Zeitraum: {zeitraum or zeitraum_text(von, bis)}")
     if filter_hinweis:
         titel_text = f"{titel_text} — {filter_hinweis}"
     ws.cell(row=1, column=1, value=titel_text).font = Font(bold=True, size=14, color=FARBE_TEXT)
@@ -137,14 +156,14 @@ def build_excel(typ: str, von: Optional[str], bis: Optional[str], daten: Sequenc
     # Daten ------------------------------------------------------------------
     for row_idx, eintrag in enumerate(daten, start=4):
         for col_idx, (_, key, num_fmt) in enumerate(spalten, start=1):
-            wert = eintrag.get(key)
+            wert = _zellwert(eintrag.get(key), num_fmt)
             cell = ws.cell(row=row_idx, column=col_idx, value=wert)
             if isinstance(wert, str):
                 # Text aus der CSV (Kundenname, Beleg-Nr.) nie als Formel
                 # speichern: openpyxl typisiert "=…" sonst als Formel, die
                 # Excel/LibreOffice beim Öffnen auswerten würden.
                 cell.data_type = "s"
-            if num_fmt and isinstance(wert, (int, float)):
+            if num_fmt and isinstance(wert, (int, float, date)):
                 cell.number_format = num_fmt
 
     ws.freeze_panes = "A4"
